@@ -31,7 +31,6 @@ let publicSavedListings = false;
 let liveCollection = false;
 let lastSearch = null;
 let lastResults = null;
-let overviewRequest = null;
 const collection = regionCollection(request, refreshCollectionResults, () => login.expire());
 
 function updateCollection() {
@@ -200,39 +199,8 @@ const login = startSearchLogin(value => {
     }
   } else if (!active && !lastResults) showIdleStatus();
 }, message => { conversation.textContent = message; });
-async function showSavedRegions() {
-  if (!publicSavedListings) return;
-  overviewRequest?.abort();
-  const operation = new AbortController();
-  overviewRequest = operation;
-  const list = byId('savedRegions'), summary = byId('savedSummary');
-  byId('savedBrowse').hidden = false;
-  summary.textContent = '저장된 지역을 확인하고 있어요.';
-  try {
-    // The homepage lists the same saved regions for everyone, independent of session.
-    const res = await fetch('/api/status?scope=coverage', {credentials:'omit', cache:'no-store', redirect:'error', signal:operation.signal});
-    if (!res.ok) throw Error();
-    const data = await res.json();
-    if (operation.signal.aborted) return;
-    const regions = (data.regions || []).filter(row => row.location && row.count > 0);
-    const regionButton = row => button(row.location + ' · ' + number.format(row.count) + '건', 'choice-button', () => submitTurn(row.location, true));
-    list.replaceChildren(...regions.slice(0,6).map(regionButton));
-    if (regions.length > 6) {
-      const more = button('다른 지역 ' + number.format(regions.length - 6) + '곳', 'choice-button', () => {
-        more.replaceWith(...regions.slice(6).map(regionButton));
-      });
-      list.append(more);
-    }
-    if (data.state === 'partial') summary.textContent = '확인된 저장 지역부터 표시해요.';
-    else if (regions.length) summary.textContent = '';
-    else summary.textContent = data.state === 'empty' ? '아직 저장된 매물이 없어요.' : '지역별 보유 매물 수를 확인할 수 없어요.';
-  } catch {
-    if (!operation.signal.aborted) summary.textContent = '지역 목록을 불러오지 못했어요. 검색창에서 동네를 입력해 주세요.';
-  }
-}
 const initialStatus = Promise.all([readPublicationState(), login.initial]).then(() => {
   if (!confirmed && !pending && !active) showIdleStatus();
-  showSavedRegions();
 });
 
 function showBusy(busy) {
@@ -442,7 +410,6 @@ function paintListingCards(data) {
 
 async function refreshCollectionResults(location) {
   if (!signedIn || !location || lastSearch?.conditions.location !== location || pending || active) return;
-  showSavedRegions();
   const {query,conditions,destinationId} = lastSearch;
   const turn = startRequest(true);
   try { await loadListings(query, turn, conditions, destinationId); }

@@ -1,7 +1,6 @@
 function measuredRoute(route, mode = 'walking') {
   if (route?.status !== 'success' || route.mode !== mode) return false;
-  const knownProvider = route.provider === 'tmap' || (mode === 'bus' && route.provider === 'kakao');
-  return knownProvider && Number.isFinite(route.durationMinutes) && route.durationMinutes >= 0 &&
+  return route.provider === 'tmap' && Number.isFinite(route.durationMinutes) && route.durationMinutes >= 0 &&
     Number.isFinite(route.distanceMeters) && route.distanceMeters >= 0;
 }
 
@@ -92,11 +91,8 @@ function listingRouteIssue(mode, reason) {
     case 'disabled':
     case 'missing-key':
     case 'authentication': return name + ' 경로를 현재 조회할 수 없어요.';
-    case 'operating-hours':
-    case 'no-service': return '현재 운행하는 버스 경로가 없어요.';
     case 'unverified-destination': return '도착지 위치를 확인할 수 없어요.';
-    case 'route-not-found':
-    case 'no-bus-route': return name + ' 경로를 찾지 못했어요.';
+    case 'route-not-found': return name + ' 경로를 찾지 못했어요.';
     case 'daily-limit': return '오늘의 조회 한도에 도달했어요.';
     case 'redis-unavailable': return '조회 가능 횟수를 확인할 수 없어요.';
     case 'timeout': return name + ' 경로 응답이 늦어지고 있어요.';
@@ -129,6 +125,7 @@ function listingWalk(room, conditions, signal, onDestination) {
   let current;
   let busyMode;
   let picker;
+  let campusError = '';
   signal.addEventListener('abort', () => current?.abort(), {once:true});
 
   function enabled(mode) {
@@ -143,6 +140,7 @@ function listingWalk(room, conditions, signal, onDestination) {
 
   function choosePlace(target) {
     if (target.id !== place?.id) routes = {};
+    campusError = '';
     place = target;
     onDestination(place);
     if (picker) picker.hidden = true;
@@ -156,6 +154,18 @@ function listingWalk(room, conditions, signal, onDestination) {
     for (const [mode,label] of Object.entries(listingModeNames)) {
       const row = element('div', 'listing-travel-row');
       row.append(element('strong', '', label));
+      if (mode === 'bus') {
+        if (!place?.verified || !validPoint(place)) continue;
+        const link = element('a','listing-link listing-transit-link','카카오맵 대중교통 ↗');
+        link.href = 'https://map.kakao.com/link/by/traffic/' +
+          encodeURIComponent('매물') + ',' + room.lat + ',' + room.lng + '/' +
+          encodeURIComponent('목적지') + ',' + place.lat + ',' + place.lng;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        row.append(link);
+        details.append(row);
+        continue;
+      }
       const route = routes[mode];
       const measured = place && measuredRoute(route,mode) && route.listingId === room.id &&
         route.destinationId === place.id;
@@ -166,8 +176,7 @@ function listingWalk(room, conditions, signal, onDestination) {
         const filter = mode === 'walking' && conditions.transportMode === 'walk' &&
           place.id === searchPlace?.id && Number.isFinite(limit)
           ? '검색 조건 ' + limit + '분 ' + (route.durationMinutes > limit ? '초과' : '이내') : null;
-        const source = route.provider === 'kakao' ? '카카오맵' : 'TMAP';
-        const attribution = mode === 'bus' ? source + ' · 도보 포함' : mode === 'walking' ? 'TMAP 보행 경로' : source;
+        const attribution = mode === 'walking' ? 'TMAP 보행 경로' : 'TMAP';
         result.append(element('small', 'listing-meta', [attribution,dateLabel(route.calculatedAt,true),filter].filter(Boolean).join(' · ')));
         row.append(result);
       } else if (!enabled(mode)) {
@@ -183,24 +192,15 @@ function listingWalk(room, conditions, signal, onDestination) {
         control.append(query);
         row.append(control);
       }
-      if (mode === 'bus' && (!enabled(mode) || (route && (!measured || route.provider === 'kakao')))) {
-        if (place?.verified && validPoint(place)) {
-          const link = element('a','listing-link listing-transit-link','카카오맵 대중교통 ↗');
-          link.href = 'https://map.kakao.com/link/by/traffic/' +
-            encodeURIComponent('매물') + ',' + room.lat + ',' + room.lng + '/' +
-            encodeURIComponent('목적지') + ',' + place.lat + ',' + place.lng;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          row.append(link);
-        } else if (inWonju && !place) {
-          const select = button(busyMode === 'destination' ? '확인 중…' : '원주캠퍼스 선택','choice-button listing-transit-link',() => calculate());
-          select.disabled = Boolean(current);
-          row.append(select);
-        }
-      }
       details.append(row);
     }
     actions.replaceChildren();
+    if (inWonju && !place) {
+      const select = button(busyMode === 'destination' ? '확인 중…' : '원주캠퍼스 선택','choice-button',() => calculate());
+      select.disabled = Boolean(current);
+      actions.append(select);
+      if (campusError) actions.append(element('span','listing-meta',campusError));
+    }
     const choose = button(name ? '다른 목적지 찾기' : '목적지 찾기', 'choice-button', () => {
       if (!picker) {
         picker = placeFinder({labelText:'도착할 장소',submitText:'장소 검색',signal,onError:authFailure,onSelect:target => {
@@ -225,6 +225,7 @@ function listingWalk(room, conditions, signal, onDestination) {
     const operation = new AbortController();
     current = operation;
     busyMode = mode || 'destination';
+    campusError = '';
     render();
     try {
       if (!place) {
@@ -232,7 +233,8 @@ function listingWalk(room, conditions, signal, onDestination) {
         if (operation.signal.aborted) return;
         const campus = data.destinations?.find(item => item.id === 'knu-wonju' && item.verified && validPoint(item));
         if (!campus) {
-          routes[mode || 'bus'] = {reason:'unverified-destination'};
+          if (mode) routes[mode] = {reason:'unverified-destination'};
+          else campusError = '원주캠퍼스 위치를 확인할 수 없어요. 목적지를 검색해 주세요.';
           return;
         }
         choosePlace(campus);
@@ -246,7 +248,8 @@ function listingWalk(room, conditions, signal, onDestination) {
       if (route.reason === 'unauthorized') authFailure({status:401});
     } catch (error) {
       if (!operation.signal.aborted) {
-        routes[mode || 'bus'] = {reason:'network'};
+        if (mode) routes[mode] = {reason:'network'};
+        else campusError = '목적지를 불러오지 못했어요. 다시 시도해 주세요.';
         authFailure(error);
       }
     } finally {

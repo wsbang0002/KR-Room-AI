@@ -6,6 +6,7 @@ import vm from 'node:vm';
 const cardSource = readFileSync(new URL('../public/listing-walk.js', import.meta.url), 'utf8');
 const campus = {id:'knu-wonju', name:'강원대학교 원주캠퍼스', verified:true, lat:37.3, lng:127.9};
 const listing = {id:'listing-1', lat:37.31, lng:127.92, approximate:true};
+const station = {id:'station',name:'원주역',verified:true,lat:37.32,lng:127.96};
 
 // The public card is a plain DOM script. Capture visible labels, controls, and
 // requests without requiring a browser binary on each Node CI runner.
@@ -49,9 +50,9 @@ function makeCard({room = listing, conditions = {}, respond, globals = {}} = {})
     modes:{walk:'도보',car:'자동차',transit:'대중교통'},
     number:new Intl.NumberFormat('ko-KR'),
     dateLabel:()=>'',
-    request:async(path, body) => {
+    request:async(path, body, signal) => {
       requests.push({path, body:{...body}});
-      return respond(path,body);
+      return respond(path,body,signal);
     },
     ...globals
   });
@@ -62,8 +63,9 @@ function makeCard({room = listing, conditions = {}, respond, globals = {}} = {})
     destinationSelection = options.onSelect;
     return Object.assign(element('form','picker'), {querySelector:()=>({focus() {}})});
   };
-  const panel = context.listingWalk(room, conditions, new AbortController().signal, place => destinations.push(place.id));
-  return {panel,requests,destinations,selectPlace:place => destinationSelection(place)};
+  const lifetime = new AbortController();
+  const panel = context.listingWalk(room, conditions, lifetime.signal, place => destinations.push(place.id));
+  return {panel,requests,destinations,selectPlace:place => destinationSelection(place),dispose:()=>lifetime.abort()};
 }
 
 function result(mode, minutes, destinationId = campus.id) {
@@ -71,133 +73,154 @@ function result(mode, minutes, destinationId = campus.id) {
     listingId:listing.id, destinationId};
 }
 
-test('listing comparison requests only the selected mode and preserves each measured time', async () => {
-  const durations = {walking:15, bus:21, car:7};
-  const {panel, requests} = makeCard({
-    room:{...listing,walkingRoute:result('walking',15)},conditions:{destinationPlace:campus},
-    respond:(_,body)=>result(body.mode,durations[body.mode])
-  });
-  assert.equal(requests.length,0);
-  assert.match(visibleText(panel),/예상 15분/);
-  await action(panel,/버스 시간 확인/);
-  assert.match(visibleText(panel),/예상 15분/);
-  assert.match(visibleText(panel),/예상 21분/);
-  await action(panel,/자동차 시간 확인/);
-  const text = visibleText(panel);
-  for (const minutes of Object.values(durations)) assert.ok(text.includes('예상 ' + minutes + '분'));
-  assert.deepEqual(requests,['bus','car'].map(mode=>({
-    path:'/api/routes/walking',body:{listingId:listing.id,destinationId:campus.id,mode}
-  })));
+function transitRows(panel) {
+  return visibleNodes(panel).filter(node => node.className === 'listing-travel-row' &&
+    node.children.some(child => child.tag === 'strong' && /버스|대중교통/.test(child.textContent)));
+}
+
+function checkTransitLink(panel, room, place) {
+  const rows = transitRows(panel);
+  assert.equal(rows.length,1);
+  const contents = visibleNodes(rows[0]);
+  assert.equal(contents.some(node => node.tag === 'button'),false);
+  assert.equal(visibleText(rows[0]).replace(/\s+/g,' ').trim(),'버스 카카오맵 대중교통 ↗');
+  const links = contents.filter(node => node.tag === 'a');
+  assert.equal(links.length,1);
+  const [link] = links;
+  assert.match(link.textContent,/카카오맵/);
+  assert.equal(link.target,'_blank');
+  assert.ok(link.rel.split(' ').includes('noopener'));
+  assert.ok(link.rel.split(' ').includes('noreferrer'));
+  const url = new URL(link.href);
+  assert.equal(url.origin,'https://map.kakao.com');
+  assert.deepEqual(decodeURIComponent(url.pathname).split('/'),[
+    '', 'link', 'by', 'traffic', ['매물', room.lat, room.lng].join(','), ['목적지', place.lat, place.lng].join(',')
+  ]);
+  assert.equal(url.search,'');
+  assert.equal(url.hash,'');
+}
+
+test('transit is a directions link with the selected coordinates regardless of provider configuration', () => {
+  for (const bus of [undefined, {enabled:false,keyConfigured:false}, {enabled:true,keyConfigured:true,provider:'kakao'}, {enabled:true,keyConfigured:true,provider:'tmap'}]) {
+    const room = {...listing, title:'개인 매물 이름', address:'비공개 매물 주소'};
+    const {panel, requests, destinations, selectPlace} = makeCard({
+      room, conditions:{destinationPlace:campus}, globals:{listingRoutes:{bus}}
+    });
+    checkTransitLink(panel,room,campus);
+    action(panel,/다른 목적지 찾기/);
+    selectPlace(station);
+    checkTransitLink(panel,room,station);
+    assert.deepEqual(destinations,[station.id]);
+    assert.deepEqual(requests,[]);
+  }
 });
 
-test('changing destination clears old measurements and ignores a previous request finishing late', async () => {
-  let finish;
-  const oldResult = new Promise(resolve => {finish=resolve;});
-  const {panel, requests, selectPlace} = makeCard({
-    room:{...listing,walkingRoute:result('walking',12)},conditions:{destinationPlace:campus},
-    respond:(_,body)=>body.mode==='bus'?oldResult:result(body.mode,6,body.destinationId)
+test('two listing cards keep separate directions when a destination changes on only one card', () => {
+  const otherRoom = {...listing,id:'listing-2',lat:37.34,lng:127.95};
+  const first = makeCard({conditions:{destinationPlace:campus}});
+  const second = makeCard({room:otherRoom,conditions:{destinationPlace:campus}});
+  action(first.panel,/다른 목적지 찾기/);
+  first.selectPlace(station);
+  checkTransitLink(first.panel,listing,station);
+  checkTransitLink(second.panel,otherRoom,campus);
+  assert.deepEqual(first.requests,[]);
+  assert.deepEqual(second.requests,[]);
+});
+
+test('walking and car times still come from explicit per-mode listing requests', async () => {
+  const {panel,requests} = makeCard({
+    conditions:{destinationPlace:campus,transportMode:'walk',maxCommuteMinutes:20},
+    respond:(_,body)=>body.mode === 'car' ? result('car',7) : result('walking',15)
   });
-  const pending = action(panel,/버스 시간 확인/);
+  assert.deepEqual(requests,[]);
+  await action(panel,/도보 시간 확인/);
+  await action(panel,/자동차 시간 확인/);
+  assert.deepEqual(requests,[
+    {path:'/api/routes/walking',body:{listingId:listing.id,destinationId:campus.id}},
+    {path:'/api/routes/walking',body:{listingId:listing.id,destinationId:campus.id,mode:'car'}}
+  ]);
+  assert.match(visibleText(panel),/예상 15분 · 540m/);
+  assert.match(visibleText(panel),/검색 조건 20분 이내/);
+  assert.match(visibleText(panel),/예상 7분 · 540m/);
+  checkTransitLink(panel,listing,campus);
+});
+
+test('changing destination updates the link, clears earlier times and discards a late route response', async () => {
+  let finish, firstSignal;
+  const oldResult = new Promise(resolve=>{finish=resolve;});
+  const {panel,requests,selectPlace} = makeCard({
+    room:{...listing,walkingRoute:result('walking',12)},conditions:{destinationPlace:campus},
+    respond:(_,body,signal)=>{
+      if (body.destinationId === campus.id) { firstSignal=signal; return oldResult; }
+      return result(body.mode,6,body.destinationId);
+    }
+  });
+  assert.match(visibleText(panel),/예상 12분/);
+  const pending = action(panel,/자동차 시간 확인/);
   action(panel,/다른 목적지 찾기/);
-  selectPlace({...campus,id:'station',name:'원주역'});
-  assert.equal(requests.length,1);
-  finish(result('bus',18));
+  selectPlace(station);
+  assert.equal(firstSignal.aborted,true);
+  finish(result('car',18));
   await pending;
+  checkTransitLink(panel,listing,station);
   assert.match(visibleText(panel),/원주역까지/);
   assert.doesNotMatch(visibleText(panel),/예상 (?:12|18)분/);
   await action(panel,/자동차 시간 확인/);
-  assert.equal(requests[1].body.destinationId,'station');
+  assert.deepEqual(requests.map(({body})=>[body.destinationId,body.mode]),[[campus.id,'car'],[station.id,'car']]);
   assert.match(visibleText(panel),/예상 6분/);
 });
 
-test('bus failure and mismatched IDs never appear as a measured route', async () => {
-  const {panel} = makeCard({
-    room:{...listing,walkingRoute:result('walking',19,'different')},conditions:{destinationPlace:campus},
-    respond:(_,body)=>body.mode==='bus'?{status:'unconfirmed',reason:'no-bus-route'}:
-      {...result('car',3),listingId:'other-listing'}
-  });
-  await action(panel,/버스 시간 확인/);
-  await action(panel,/자동차 시간 확인/);
-  assert.match(visibleText(panel),/버스 경로를 찾지 못했어요/);
-  assert.ok(visibleNodes(panel).some(node => node.tag === 'a' && /카카오맵/.test(node.textContent)));
-  assert.doesNotMatch(visibleText(panel),/예상 \d+분/);
-});
-
-test('unconfigured transit or missing coordinates do not start external queries', () => {
-  const {panel, requests} = makeCard({conditions:{destinationPlace:campus},
-    globals:{listingRoutes:{car:{enabled:true,keyConfigured:true},bus:{enabled:false,keyConfigured:false}}}});
-  const buttons = visibleNodes(panel).filter(node=>node.tag==='button').map(node=>node.getAttribute('aria-label'));
-  assert.ok(buttons.includes(campus.name+'까지 자동차 시간 확인'));
-  assert.ok(!buttons.includes(campus.name+'까지 버스 시간 확인'));
-  assert.equal(requests.length,0);
-  const invalid = makeCard({room:{...listing,lat:null}});
-  assert.equal(visibleNodes(invalid.panel).some(node=>node.tag==='button'),false);
-  assert.equal(invalid.requests.length,0);
-});
-
-test('unavailable bus directions open externally with only the current origin and destination points', () => {
-  const {panel, requests, selectPlace} = makeCard({
-    room:{...listing,title:'PRIVATE-LISTING-NAME'},conditions:{destinationPlace:campus},
-    globals:{listingRoutes:{car:{enabled:true,keyConfigured:true},bus:{enabled:false,keyConfigured:false}}}
-  });
-  function checkExternal(place) {
-    const link = visibleNodes(panel).find(node => node.tag === 'a' && /카카오맵/.test(node.textContent));
-    assert.ok(link);
-    const url = new URL(link.href);
-    assert.equal(url.origin,'https://map.kakao.com');
-    const [,prefix,direction,mode,start,end] = decodeURIComponent(url.pathname).split('/');
-    assert.deepEqual([prefix,direction,mode],['link','by','traffic']);
-    assert.deepEqual(start.split(',').slice(1),[String(listing.lat),String(listing.lng)]);
-    assert.deepEqual(end.split(',').slice(1),[String(place.lat),String(place.lng)]);
-    assert.ok(!decodeURIComponent(link.href).includes(place.name));
-    assert.ok(!decodeURIComponent(link.href).includes('PRIVATE-LISTING-NAME'));
-    assert.equal(link.target,'_blank');
-    assert.match(link.rel,/noreferrer/);
+test('a missing origin, unverified destination or missing coordinates never expose a transit row', () => {
+  for (const options of [
+    {room:{...listing,lat:null},conditions:{destinationPlace:campus}},
+    {conditions:{}},
+    {conditions:{destinationPlace:{...campus,verified:false}}},
+    {conditions:{destinationPlace:{...campus,lng:null}}}
+  ]) {
+    const {panel,requests} = makeCard(options);
+    assert.equal(transitRows(panel).length,0);
+    assert.equal(visibleNodes(panel).some(node=>node.tag === 'a'),false);
+    assert.deepEqual(requests,[]);
   }
-  checkExternal(campus);
-  action(panel,/다른 목적지 찾기/);
-  const station = {...campus,id:'station',name:'PRIVATE-STATION',lat:37.32,lng:127.96};
-  selectPlace(station);
-  checkExternal(station);
-  assert.equal(requests.length,0);
 });
 
-test('a Wonju listing without a destination resolves the curated campus without starting a transit request', async () => {
+test('an explicit Wonju campus selection renders the link without requesting a route', async () => {
   const {panel,requests,destinations} = makeCard({
-    conditions:{location:'원주시 무실동'},globals:{listingRoutes:{}},
-    respond:() => ({destinations:[campus]})
+    conditions:{location:'원주시 무실동'},respond:() => ({destinations:[campus]})
   });
-  assert.equal(requests.length,0);
+  assert.equal(transitRows(panel).length,0);
+  assert.deepEqual(requests,[]);
   await action(panel,/원주캠퍼스 선택/);
   assert.deepEqual(requests,[{path:'/api/destinations',body:{query:'강원대학교 원주캠퍼스'}}]);
   assert.deepEqual(destinations,[campus.id]);
-  assert.ok(visibleNodes(panel).some(node => node.tag === 'a' && /카카오맵/.test(node.textContent)));
+  checkTransitLink(panel,listing,campus);
 });
 
-test('verified Kakao bus time shows its source and directions while other modes require TMAP', async () => {
-  const {panel,requests} = makeCard({
-    conditions:{destinationPlace:campus},
-    room:{...listing,walkingRoute:{...result('walking',16),provider:'kakao'}},
-    respond:(_,body)=>({...result(body.mode,body.mode === 'bus' ? 22 : 5),provider:'kakao'})
+test('discarding a card ignores an outstanding campus lookup and never requests a route', async () => {
+  let finish, lookupSignal;
+  const {panel,requests,destinations,dispose} = makeCard({
+    conditions:{location:'원주시 무실동'},
+    respond:(_,__,signal)=>{lookupSignal=signal;return new Promise(resolve=>{finish=resolve;});}
   });
-  await action(panel,/버스 시간 확인/);
-  await action(panel,/자동차 시간 확인/);
-  assert.match(visibleText(panel),/예상 22분 · 540m/);
-  assert.match(visibleText(panel),/카카오맵 · 도보 포함/);
-  assert.doesNotMatch(visibleText(panel),/TMAP · 도보 포함|예상 (16|5)분/);
-  const link=visibleNodes(panel).find(node=>node.tag==='a');
-  assert.equal(new URL(link.href).origin,'https://map.kakao.com');
-  assert.deepEqual(requests.map(({body})=>body.mode),['bus','car']);
+  const lookup = action(panel,/원주캠퍼스 선택/);
+  dispose();
+  assert.equal(lookupSignal.aborted,true);
+  finish({destinations:[campus]});
+  await lookup;
+  assert.deepEqual(destinations,[]);
+  assert.equal(transitRows(panel).length,0);
+  assert.deepEqual(requests.map(({path})=>path),['/api/destinations']);
 });
 
-test('Kakao bus measurements require the selected listing and destination and a supported provider', async () => {
-  for (const override of [{listingId:'another-listing'},{destinationId:'another-campus'},{provider:'unknown'},{mode:'walking'}]) {
-    const {panel}=makeCard({
-      conditions:{destinationPlace:campus},
-      respond:()=>({...result('bus',22),provider:'kakao',...override})
+test('invalid walking and car route responses cannot replace the external transit directions', async () => {
+  for (const override of [{provider:'kakao'}, {listingId:'other-listing'}, {destinationId:'other-place'}, {mode:'bus'}]) {
+    const {panel,requests} = makeCard({
+      conditions:{destinationPlace:campus},room:{...listing,walkingRoute:{...result('walking',16),...override}},
+      respond:()=>({...result('car',5),...override})
     });
-    await action(panel,/버스 시간 확인/);
-    assert.doesNotMatch(visibleText(panel),/예상 22분|카카오맵 · 도보 포함/);
-    assert.ok(visibleNodes(panel).some(node=>node.tag==='a' && new URL(node.href).origin==='https://map.kakao.com'));
+    await action(panel,/자동차 시간 확인/);
+    assert.doesNotMatch(visibleText(panel),/예상 (?:16|5)분/);
+    checkTransitLink(panel,listing,campus);
+    assert.deepEqual(requests.map(({body})=>body.mode),['car']);
   }
 });

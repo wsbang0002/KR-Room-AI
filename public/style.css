@@ -177,7 +177,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
 .listing-walk .listing-commute { margin-top: 0; }
 .listing-travel-times { margin-top: 10px; }
 .listing-travel-row { display: grid; grid-template-columns: 3.4em minmax(0,1fr); align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .87rem; }
-.listing-travel-row .listing-transit-link { grid-column: 2; justify-self: start; }
+.listing-travel-row .listing-transit-link { justify-self: start; margin-top: 0; }
 .listing-travel-row strong { font-weight: 650; }
 .listing-travel-row .listing-meta, .listing-walk > .listing-meta { margin-top: 0; }
 .listing-travel-result small { display: block; font-size: .76rem; }

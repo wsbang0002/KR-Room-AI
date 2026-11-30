@@ -29,9 +29,9 @@ function clearSession(){
  $('collectionRunLink').href='https://console.apify.com/actors/runs';
  walkingEnabled=null;
  credential='';liveCollection=false;confirmed=null;pending=null;lastPayload=null;
- $('adminKey').value='';query.value='';destinationInput.value='';
+ $('adminKey').value='';$('presentationPin').value='';query.value='';destinationInput.value='';
  clearPlaces();
- for(const id of ['status','cards','unknownCards','conditions','integrationResult','comparisonResult','collectionBudgetResult','collectionProgress','syncExistingResult','regionChoices','loginMessage','inventorySummary','interpretationNote'])$(id).replaceChildren();
+ for(const id of ['status','cards','unknownCards','conditions','integrationResult','comparisonResult','collectionBudgetResult','collectionProgress','syncExistingResult','regionChoices','loginMessage','inventorySummary','interpretationNote','presentationPinResult'])$(id).replaceChildren();
  for(const id of ['map','endMap'])$(id).removeAttribute('src');
  for(const id of ['workspace','signOut','unknownTitle','mapPanel'])$(id).hidden=true;
  $('comparisonResult').hidden=true;
@@ -67,10 +67,39 @@ $('loginForm').onsubmit=async e=>{
   }).catch(()=>{
    if(!scope.signal.aborted&&credential===key)$('inventorySummary').textContent='보유 지역과 매물 수를 확인할 수 없습니다.';
   });
-  busy(false);query.focus();
+  busy(false);(window.location?.hash==='#presentation'?$('presentationPin'):query).focus();
  }catch(error){
   if(!login.signal.aborted){$('loginMessage').textContent=error.message;input.select();}
  }finally{button.disabled=false;}
+};
+$('presentationPinForm').onsubmit=async event=>{
+ event.preventDefault();
+ const submit=$('activatePresentationPin'),input=$('presentationPin'),result=$('presentationPinResult');
+ if(!credential||submit.disabled)return;
+ if(!/^[0-9]{4}$/.test(input.value)){
+  result.textContent='숫자 4자리를 입력해 주세요.';
+  input.focus();return;
+ }
+ const body=JSON.stringify({pin:input.value});
+ input.value='';
+ controller?.abort();
+ const operation=new AbortController();controller=operation;
+ busy(true);result.textContent='발표 PIN을 활성화하고 있습니다…';
+ try{
+  const reply=await request('/api/session',{method:'PUT',body,signal:operation.signal});
+  if(operation.signal.aborted)return;
+  const end=new Date(reply.expiresAt);
+  if(!Number.isFinite(end.getTime())||end.getTime()<=Date.now())throw Error('PIN 활성화 및 만료 시각을 확인하지 못했습니다.');
+  const expires=end.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  result.textContent='발표 PIN을 활성화했습니다. '+expires+' (한국시간)에 만료됩니다.';
+ }catch(error){
+  if(!operation.signal.aborted)result.textContent=error instanceof TypeError?'연결이 끊겨 PIN 활성화 여부를 확인하지 못했습니다.':error.message;
+ }finally{
+  if(controller===operation){
+   if(operation.signal.aborted&&credential)result.textContent='요청을 취소해 PIN 활성화 여부를 확인하지 못했습니다.';
+   busy(false);
+  }
+ }
 };
 let selectedDestination=null,placeLookup=null;
 const destinationInput=$('destination');
@@ -286,6 +315,7 @@ function render(data){chips.replaceChildren();cards.replaceChildren();$('unknown
 }
 function busy(active){
  document.querySelectorAll('.route-diagnose').forEach(b=>{b.disabled=active||!credential;});
+ $('activatePresentationPin').disabled=active||!credential;
  $('checkConnections').disabled=active||!credential;
  $('checkCollectionBudget').disabled=active||!credential;
  $('recoverCollection').disabled=active||!credential;

@@ -4,7 +4,7 @@ function startSearchLogin(onChange, onMessage) {
   const dialog = byId('login-dialog'), form = byId('login-form');
   const key = byId('login-key'), error = byId('login-error'), submit = byId('login-submit'), close = byId('login-close');
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('knu-search-session') : null;
-  let authenticated = false;
+  let authenticated = false, canCollect = false;
   let timeout, version = 0, mutating = false;
 
   function apply(session, reason) {
@@ -13,9 +13,11 @@ function startSearchLogin(onChange, onMessage) {
     if (signedIn) timeout = setTimeout(expire, session.expiresAt - Date.now());
     signIn.hidden = signedIn;
     signOut.hidden = !signedIn;
-    if (signedIn === authenticated) return;
+    const collectionAllowed = signedIn && session.canCollect !== false;
+    if (signedIn === authenticated && collectionAllowed === canCollect) return;
     authenticated = signedIn;
-    onChange(signedIn, reason);
+    canCollect = collectionAllowed;
+    onChange(signedIn, reason, canCollect);
   }
 
   function expire() {
@@ -57,8 +59,8 @@ function startSearchLogin(onChange, onMessage) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (mutating) return;
-    if (!/^[!-~]{24,512}$/.test(key.value)) {
-      error.textContent = '로그인 키를 확인해 주세요. 공백 없이 입력해 주세요.';
+    if (!/^(?:[0-9]{4}|[!-~]{24,512})$/.test(key.value)) {
+      error.textContent = '숫자 4자리 발표 PIN 또는 기존 로그인 키를 입력해 주세요.';
       key.focus();
       return;
     }
@@ -77,7 +79,7 @@ function startSearchLogin(onChange, onMessage) {
       channel?.postMessage('changed');
       byId('query').focus({preventScroll:true});
     } catch (failure) {
-      error.textContent = failure.status === 401 ? '로그인 키가 일치하지 않아요. 다시 입력해 주세요.' :
+      error.textContent = failure.status === 401 ? 'PIN 또는 로그인 키를 확인해 주세요. 발표 PIN은 활성화 후 24시간 동안 쓸 수 있어요.' :
         failure.status === 429 ? '로그인 시도가 많아요. 잠시 후 다시 시도해 주세요.' :
         '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.';
       key.focus();

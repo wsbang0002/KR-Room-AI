@@ -23,7 +23,7 @@
   <section class="panel sign-in" id="loginPanel" aria-labelledby="signinTitle">
     <h1 id="signinTitle">로그인</h1>
     <form id="loginForm">
-      <label for="adminKey">로그인 키</label>
+      <label for="adminKey">운영자 로그인 키</label>
       <input id="adminKey" type="password" required maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="none">
       <button class="primary" type="submit">로그인</button>
     </form>
@@ -31,6 +31,18 @@
   </section>
   <div id="workspace" hidden>
     <h1>매물 운영</h1>
+    <section class="panel" id="presentation" aria-labelledby="presentationTitle">
+      <h2 id="presentationTitle">발표용 로그인</h2>
+      <p class="hint" id="presentationHint">PIN은 활성화한 시각부터 24시간 동안 유효합니다. 발표자는 홈에서 매물을 검색하고 경로를 확인할 수 있습니다.</p>
+      <form id="presentationPinForm">
+        <label for="presentationPin">발표 PIN</label>
+        <div class="place-input">
+          <input id="presentationPin" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="off" required aria-describedby="presentationHint" placeholder="발표자가 사용할 숫자 4자리">
+          <button id="activatePresentationPin" type="submit" disabled>24시간 PIN 활성화</button>
+        </div>
+      </form>
+      <p id="presentationPinResult" class="hint" role="status" aria-atomic="true"></p>
+    </section>
     <section class="panel" aria-labelledby="searchTitle">
       <h2 id="searchTitle">실매물 검색</h2>
       <p id="inventorySummary" class="hint" aria-live="polite"></p>

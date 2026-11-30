@@ -183,3 +183,160 @@ test('expired, altered, cross-origin, or key-rotated session cookies cannot unlo
   assert.equal(searchSessionExpiry({headers:{...req.headers,...headers}},env,now),null);
  }
 });
+
+function presentationSetup(t){
+ const key=secret();
+ const env={ADMIN_API_KEY:key,VERCEL:'1',PUBLIC_SAVED_LISTINGS:'false',DATA_RIGHTS_REVIEWED:'false',
+  UPSTASH_REDIS_REST_URL:'https://pin-test.invalid',UPSTASH_REDIS_REST_TOKEN:'mock-token'};
+ for(const [name,value] of Object.entries(env)){
+  const previous=process.env[name];
+  process.env[name]=value;
+  t.after(()=>{if(previous===undefined)delete process.env[name];else process.env[name]=previous;});
+ }
+ const store=new FakeRedis(Date.UTC(2026,10,30,12,0,0));
+ t.mock.method(Date,'now',()=>store.now);
+ t.mock.method(globalThis,'fetch',async(url,init)=>{
+  assert.equal(url,env.UPSTASH_REDIS_REST_URL,'PIN tests only use the mock Redis endpoint');
+  return Response.json({result:await store.command(JSON.parse(init.body))});
+ });
+ const headers={host,origin:'https://'+host,'sec-fetch-site':'same-origin','content-type':'application/json'};
+ const adminHeaders={...headers,authorization:'Bearer '+key};
+ return {env,store,headers,adminHeaders,
+  configure:pin=>call(session,'PUT',adminHeaders,{body:{pin}}),
+  login:pin=>call(session,'POST',{...headers,authorization:'Bearer '+pin})};
+}
+
+test('administrator provisions one 24-hour presentation PIN; an existing homepage cookie cannot provision it',async t=>{
+ const {store,headers,adminHeaders,configure,login,env}=presentationSetup(t);
+ const pin='0371';
+ const ordinary=await login(env.ADMIN_API_KEY);
+ assert.equal(ordinary.code,200);
+ assert.equal((await call(collect,'POST',{...headers,cookie:cookieHeader(ordinary.headers['Set-Cookie'])},{body:{}})).code,400);
+ for(const denied of [headers,{...headers,authorization:'Bearer '+pin},
+  {...headers,cookie:cookieHeader(ordinary.headers['Set-Cookie'])}]){
+  assert.equal((await call(session,'PUT',denied,{body:{pin}})).code,401);
+ }
+ assert.equal((await call(session,'PUT',{...adminHeaders,origin:'https://unrelated.test'},{body:{pin}})).code,403);
+ for(const invalid of ['371','Ab13',371]){
+  assert.equal((await configure(invalid)).code,400);
+ }
+ assert.equal(store.data.size,0);
+ const setup=await configure(pin);
+ assert.equal(setup.code,200);
+ assert.equal(setup.body.expiresAt,store.now+86_400_000);
+ assert.equal(setup.headers['Cache-Control'],'no-store');
+ assert.equal(setup.headers['Set-Cookie'],undefined);
+ assert.equal(await store.command(['TTL','knuroom:presentation:pin']),86_400);
+ assert.ok(!JSON.stringify(setup.body).includes(JSON.stringify(pin)));
+ assert.ok(!store.read('knuroom:presentation:pin').includes(JSON.stringify(pin)));
+});
+
+test('presentation login grants private saved-listing access with a signed one-hour reader cookie',async t=>{
+ const {env,store,headers,configure,login}=presentationSetup(t);
+ const pin='0371';
+ await configure(pin);
+ const foreign=await call(session,'POST',{...headers,origin:'https://unrelated.test',authorization:'Bearer '+pin});
+ assert.equal(foreign.code,403);
+ assert.equal(foreign.headers['Set-Cookie'],undefined);
+ const result=await login(pin);
+ assert.equal(result.code,200);
+ assert.equal(result.body.authenticated,true);
+ assert.equal(result.body.canCollect,false);
+ assert.equal(result.body.expiresAt,store.now+3_600_000);
+ const issued=result.headers['Set-Cookie'];
+ for(const flag of ['__Host-knu_search=','; HttpOnly','; SameSite=Strict','; Secure','; Max-Age=3600']){
+  assert.ok(issued.includes(flag));
+ }
+ const access={...headers,cookie:cookieHeader(issued)};
+ assert.deepEqual((await call(session,'GET',access)).body,result.body);
+ const region='강원특별자치도 원주시 무실동';
+ await saveListings(store,[{id:'presentation-room',address:region,rent:40,deposit:100,fee:3}],region);
+ const options={env,store,fetcher:()=>assert.fail('private inventory must be read from test Redis')};
+ assert.deepEqual(await inventoryOverview({headers:{}},options),{state:'private',regions:[]});
+ const overview=await inventoryOverview({headers:access},options);
+ assert.ok(overview.regions.some(item=>item.count===1));
+ assert.equal((await call(collect,'POST',access,{body:{query:'서울 관악구 원룸'}})).code,401);
+ assert.equal((await call(collect,'POST',access,{body:{action:'sync-existing'}})).code,401);
+ assert.equal((await call(status,'GET',access,{query:{scope:'admin'}})).code,401);
+ assert.equal((await call(inspectRedis,'GET',access)).code,401);
+ const altered=access.cookie.slice(0,-1)+(access.cookie.endsWith('X')?'Y':'X');
+ const promoted=access.cookie.replace('=reader.','=');
+ assert.notEqual(promoted,access.cookie);
+ for(const denied of [{...access,cookie:promoted},{...access,cookie:altered},{...access,origin:'https://unrelated.test'}]){
+  assert.equal((await call(session,'GET',denied)).body.authenticated,false);
+ }
+ process.env.ADMIN_API_KEY=secret();
+ assert.equal((await call(session,'GET',access)).body.authenticated,false);
+ process.env.ADMIN_API_KEY=env.ADMIN_API_KEY;
+ store.now=result.body.expiresAt;
+ assert.equal((await call(session,'GET',access)).body.authenticated,false);
+});
+
+test('rotating the PIN rejects its predecessor and a late login is capped at PIN expiry',async t=>{
+ const {store,headers,configure,login}=presentationSetup(t);
+ await configure('0371');
+ const rotated=await configure('6285');
+ assert.equal((await login('0371')).code,401);
+ store.now=rotated.body.expiresAt-11_000;
+ const late=await login('6285');
+ assert.equal(late.code,200);
+ assert.equal(late.body.expiresAt,rotated.body.expiresAt);
+ assert.match(late.headers['Set-Cookie'],/; Max-Age=11(?:;|$)/);
+ store.now=rotated.body.expiresAt;
+ const expired=await login('6285');
+ assert.equal(expired.code,401);
+ assert.equal(expired.headers['Set-Cookie'],undefined);
+ assert.equal((await call(session,'GET',{...headers,cookie:cookieHeader(late.headers['Set-Cookie'])})).body.authenticated,false);
+});
+
+test('five bad presentation PINs block even a correct PIN for the rest of the minute',async t=>{
+ const {store,configure,login,env}=presentationSetup(t);
+ await configure('0371');
+ for(let student=0;student<7;student++){
+  const reply=await login('0371');
+  assert.equal(reply.code,200,'students sharing a network may reuse a valid presentation PIN');
+ }
+ const wrong=await Promise.all(Array.from({length:5},()=>login('9999')));
+ for(const reply of wrong){assert.equal(reply.code,401);assert.equal(reply.headers['Set-Cookie'],undefined);}
+ const limited=await login('0371');
+ assert.equal(limited.code,429);
+ assert.equal(limited.headers['Set-Cookie'],undefined);
+ assert.equal((await login(env.ADMIN_API_KEY)).code,200,'the administrator key uses the regular login path');
+ store.now+=60_001;
+ assert.equal((await login('0371')).code,200);
+});
+
+test('presentation PIN login fails closed on Redis errors while operator login remains available',async t=>{
+ const {configure,login,env}=presentationSetup(t);
+ assert.equal((await configure('0371')).code,200);
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('mock Redis unavailable');});
+ const blocked=await login('0371');
+ assert.equal(blocked.code,503);
+ assert.equal(blocked.headers['Set-Cookie'],undefined);
+ assert.equal((await login(env.ADMIN_API_KEY)).code,200);
+});
+
+test('presentation searches return public fields for matching rooms and candidates with unknown fees',async t=>{
+ const {store,env,headers,adminHeaders,configure,login}=presentationSetup(t);
+ await configure('0371');
+ const sessionCookie=cookieHeader((await login('0371')).headers['Set-Cookie']);
+ const query='원주시 무실동 관리비 포함 월 50만원 이하 원룸';
+ for(const [id,fee] of [['matched',5],['candidate',null]]){
+  const record={id,fee,roomType:'원룸',rent:35,deposit:100,address:'강원특별자치도 원주시 무실동',
+   runId:'private-run',sourceDatasetId:'private-dataset',privateNote:'private-contact',
+   url:'https://www.dabangapp.com/room/'+id+'?internal=private-query#private-fragment'};
+  store.write('knuroom:listing:'+id,JSON.stringify(record));
+ }
+ const searchWith=access=>handleSearch({query},{env,store,req:{headers:access},
+  fetcher:()=>assert.fail('saved rooms need no network request')});
+ const {data}=await searchWith({...headers,cookie:sessionCookie});
+ assert.deepEqual(data.results.map(room=>room.id),['matched']);
+ assert.deepEqual(data.unverified.map(room=>room.id),['candidate']);
+ for(const room of [...data.results,...data.unverified]){
+  assert.equal(room.url,'https://www.dabangapp.com/room/'+room.id);
+  for(const key of ['runId','sourceDatasetId','privateNote'])assert.ok(!Object.hasOwn(room,key));
+ }
+ const operator=await searchWith(adminHeaders);
+ assert.equal(operator.data.results[0].runId,'private-run');
+ assert.equal(operator.data.unverified[0].runId,'private-run');
+});

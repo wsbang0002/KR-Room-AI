@@ -7,7 +7,7 @@ import {curatedCampusChoices,getDestination,identifyDestination} from '../lib/de
 import {resolveLocation} from '../lib/regions.js';
 import {walkingRoute,walkingSettings,validWalkingPoint} from '../lib/walking.js';
 import {collectionStatus} from '../lib/collection.js';
-import {authenticatedReader,endpoint,HttpError,publicSavedListings,requireCollector} from '../lib/security.js';
+import {readerAccess,endpoint,HttpError,publicSavedListings,requireCollector} from '../lib/security.js';
 async function searchDestination(id,name,options){
  if(id!=null){
   if(typeof id!=='string'||!id.trim()||id.length>180)throw new HttpError(400,'목적지 선택 값을 확인해 주세요.');
@@ -75,9 +75,9 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
  if(body.demo===true)throw new HttpError(410,'가상 매물 검색은 종료되었습니다.');
  const hasJob=Object.hasOwn(body,'jobId');
  if(hasJob)requireCollector(req,env);
- const authenticated=Boolean(authenticatedReader(req,env));
- const savedOnly=!authenticated&&publicSavedListings(env);
- if(!authenticated&&!savedOnly&&env.DATA_RIGHTS_REVIEWED!=='true')throw new HttpError(401,'로그인이 필요합니다.');
+ const reader=readerAccess(req,env);
+ const savedOnly=!reader&&publicSavedListings(env);
+ if(!reader&&!savedOnly&&env.DATA_RIGHTS_REVIEWED!=='true')throw new HttpError(401,'로그인이 필요합니다.');
  const hasConfirmed=Object.hasOwn(body,'confirmedConditions');
  const confirmed=body.confirmedConditions;
  if(hasConfirmed&&body.edits!=null){
@@ -132,7 +132,7 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
  }
  const coverage=regionalSummary(loaded,conditions.location);
  const ranked=await rankWithWalking(loaded.items,conditions,selection,options,{snapshot:false,savedOnly},calculateRoute);
- if(!authenticated){
+ if(!reader?.canCollect){
   ranked.results=ranked.results.map(publicListing);
   ranked.unverified=ranked.unverified.map(publicListing);
  }

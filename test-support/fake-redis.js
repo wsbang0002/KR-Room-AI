@@ -2,6 +2,7 @@ import {INSPECT_MONTHLY,MONTHLY_RESERVE,SETTLE} from '../lib/monthly-budget.js';
 import {IMPORT_DATASET_LISTING} from '../lib/dataset-sync.js';
 import {COMMIT_COLLECTION} from '../lib/collection.js';
 import {RESERVE} from '../lib/store.js';
+import {PIN_ATTEMPT} from '../lib/presentation-pin.js';
 export class FakeRedis {
  constructor(now=Date.now()){this.now=now;this.data=new Map();this.expires=new Map();this.calls=[];}
  read(k){if(this.expires.has(k)&&this.expires.get(k)<=this.now){this.data.delete(k);this.expires.delete(k);}return this.data.get(k);}
@@ -19,6 +20,23 @@ export class FakeRedis {
  default:throw Error(`Unsupported test command ${name}`);
  }}
  eval(lua,keys,args){
+ if(lua===PIN_ATTEMPT){
+  const [attemptKey,pinKey]=keys;
+  const [digest,now]=args;
+  const failed=Number(this.read(attemptKey)||0);
+  if(!Number.isSafeInteger(failed)||failed<0)return ['UNAVAILABLE'];
+  if(failed>=5)return ['LIMIT'];
+  const raw=this.read(pinKey);
+  if(raw){
+   let record;
+   try{record=JSON.parse(raw);}catch{return ['UNAVAILABLE'];}
+   if(!Number.isSafeInteger(record?.expiresAt)||typeof record.digest!=='string')return ['UNAVAILABLE'];
+   if(record.digest===digest&&record.expiresAt>Number(now))return ['OK',record.expiresAt];
+  }
+  this.data.set(attemptKey,String(failed+1));
+  if(failed===0)this.expires.set(attemptKey,this.now+60_000);
+  return ['DENIED'];
+ }
  if(lua===RESERVE){const [value,limit,cost,budget,ttl]=args;const old=this.read(keys[0]);if(old)return old;const count=Number(this.read(keys[1])||0),spent=Number(this.read(keys[2])||0);if(count>=limit||spent+cost>budget)return 'LIMIT';this.write(keys[0],value,ttl);this.write(keys[1],String(count+1),172800);this.write(keys[2],String(spent+cost),172800);return 'RESERVED';}
  if(lua===MONTHLY_RESERVE||lua===INSPECT_MONTHLY){
   const [ledger,activeKey,observedKey,jobKey,reservationKey]=keys;

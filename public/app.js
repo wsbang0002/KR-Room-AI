@@ -23,6 +23,7 @@ let placeLookup = null;
 let cardLifetime = new AbortController();
 let inventoryPublic = null;
 let signedIn = false;
+let canCollect = false;
 let waitingSearch = null;
 let walkingEnabled = null;
 let listingRoutes = {};
@@ -34,7 +35,7 @@ let lastResults = null;
 const collection = regionCollection(request, refreshCollectionResults, () => login.expire());
 
 function updateCollection() {
-  collection.update({signedIn, enabled:liveCollection, busy:Boolean(active),
+  collection.update({signedIn, canCollect, enabled:liveCollection, busy:Boolean(active),
     query:lastSearch?.query, conditions:pending ? null : lastSearch?.conditions});
 }
 function canUseRoutes() {
@@ -180,8 +181,11 @@ async function setupPublicRoute(signal) {
   }, {signal});
 }
 
-const login = startSearchLogin(value => {
+const login = startSearchLogin((value, reason, collectionAllowed) => {
+  const signedInChanged = value !== signedIn;
   signedIn = value;
+  canCollect = collectionAllowed;
+  if (!signedInChanged) { updateCollection(); return; }
   syncRouteAccess();
   if (!value) clearSearch();
   else if (lastResults) {
@@ -409,7 +413,7 @@ function paintListingCards(data) {
 }
 
 async function refreshCollectionResults(location) {
-  if (!signedIn || !location || lastSearch?.conditions.location !== location || pending || active) return;
+  if (!canCollect || !location || lastSearch?.conditions.location !== location || pending || active) return;
   const {query,conditions,destinationId} = lastSearch;
   const turn = startRequest(true);
   try { await loadListings(query, turn, conditions, destinationId); }

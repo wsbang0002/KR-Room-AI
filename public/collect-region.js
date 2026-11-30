@@ -13,13 +13,17 @@ function regionCollection(request, refresh, expireSession) {
   let sendingStart = false;
   let stopAfterReceipt = false;
 
+  function canCollect(session) {
+    return session?.signedIn && session.canCollect !== false;
+  }
+
   function draw() {
     const location = context?.conditions?.location;
     const resume = previous?.id && previous.location === location;
-    panel.hidden = !context?.signedIn;
-    recover.disabled = !context?.signedIn || Boolean(controller);
+    panel.hidden = !canCollect(context);
+    recover.disabled = !canCollect(context) || Boolean(controller);
     start.hidden = !location;
-    start.disabled = !context?.signedIn || !location || context.busy || Boolean(controller) ||
+    start.disabled = !canCollect(context) || !location || context.busy || Boolean(controller) ||
       (!resume && (!context.enabled || Boolean(previous)));
     start.textContent = resume ? '이 지역 수집 상태 다시 확인' : (location || '선택 지역') + ' 매물 수집';
     stop.hidden = !controller;
@@ -27,13 +31,13 @@ function regionCollection(request, refresh, expireSession) {
   }
 
   function update(next) {
-    if (!next.signedIn || context?.conditions?.location !== next.conditions?.location) {
+    if (!canCollect(next) || context?.conditions?.location !== next.conditions?.location) {
       controller?.abort();
       controller = null;
       sendingStart = false;
       stopAfterReceipt = false;
     }
-    if (!next.signedIn) { previous = null; feedback.textContent = ''; }
+    if (!canCollect(next)) { previous = null; feedback.textContent = ''; }
     context = next;
     draw();
   }
@@ -99,7 +103,7 @@ function regionCollection(request, refresh, expireSession) {
   });
 
   async function check(activeLookup) {
-    if (!context?.signedIn || controller) return;
+    if (!canCollect(context) || controller) return;
     const {query,conditions} = context;
     const resume = previous?.id && previous.location === conditions?.location;
     if (!activeLookup) {

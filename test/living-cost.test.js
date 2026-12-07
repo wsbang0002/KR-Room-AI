@@ -72,6 +72,36 @@ test('input rejects negative, fractional, unsafe or malformed amounts without lo
  assert.equal(api.parseAmount('0').value,0);assert.equal(api.parseAmount('  ').value,null);
 });
 
+test('example amounts only fill blanks and retain their provenance until manually edited',()=>{
+ const storage=new Map(),{api,events}=app(storage);
+ api.open(a,{publicInventory:true});
+ api.setAmount('food','280000');
+ api.setAmount('electricity','0');
+ api.setAmount('gas','invalid');
+ api.setAmount('budget','900000');
+ api.fillExamples();
+ let result=api.snapshot();
+ assert.deepEqual(Array.from(result.missing),['gas']);
+ assert.equal(result.exampleCount,4);
+ assert.equal(result.enteredMonthly,870000);
+ assert.equal(result.budget,900000);
+ const latest=events.length;
+ api.fillExamples();
+ assert.equal(events.length,latest);
+ api.setAmount('gas','');
+ api.fillExamples();
+ result=api.snapshot();
+ assert.equal(result.monthly,890000);
+ assert.equal(result.balance,10000);
+ assert.equal(result.exampleCount,5);
+ const restored=app(storage).api;
+ assert.equal(restored.snapshot().exampleCount,5);
+ restored.setAmount('internet','30000');
+ restored.setIncluded('gas',true);
+ assert.equal(restored.snapshot().exampleCount,3);
+ assert.equal(restored.snapshot().monthly,870000);
+});
+
 test('operator-only housing never reaches storage; logout discards the room, its overrides and invalid drafts',()=>{
  const storage=new Map(),{api,window}=app(storage);
  const hidden={id:'sensitive-room-44',title:'private-title',rent:37.4321,fee:4.3211,total:41.7532,deposit:772.3456,

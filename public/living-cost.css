@@ -9,6 +9,10 @@
 .lc-listing-help { grid-column:1/-1; color:var(--muted); font-size:.8125rem; }
 .lc-layout { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr); align-items:start; gap:clamp(1.5rem,4vw,4.5rem); padding-block:1.75rem; }
 .lc-form { display:grid; gap:2rem; min-width:0; }
+.lc-examples { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .85rem; }
+.lc-examples .lc-description { margin:0; }
+.lc-example-button { min-height:44px; padding:.4rem .75rem; background:var(--surface); color:var(--lc-primary); border:1px solid var(--field-edge); border-radius:8px; font-weight:650; }
+.lc-example-button[aria-disabled=true] { color:var(--muted); cursor:default; }
 .lc-group { min-width:0; padding:0; margin:0; border:0; }
 .lc-group legend { padding:0; color:var(--ink); font-size:1.22rem; font-weight:750; letter-spacing:-.035em; }
 .lc-description { margin:.25rem 0 1rem; font-size:.875rem; }

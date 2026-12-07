@@ -11,6 +11,10 @@
   const utilities = ['electricity','water','gas','internet'];
   const housingFields = ['rent','fee',...utilities];
   const livingFields = ['food','transport','supplies','other'];
+  const monthlyExamples = {
+    electricity:20000, water:10000, gas:20000, internet:30000,
+    food:300000, transport:50000, supplies:30000, other:20000
+  };
   const initialFields = ['deposit','firstRent','brokerage','moving','furnishing','initialOther'];
   const personalFields = [...utilities,...livingFields,'budget','moving','furnishing','initialOther'];
   const roomFields = ['rent','fee','deposit','firstRent','brokerage'];
@@ -20,7 +24,7 @@
   const format = new Intl.NumberFormat('ko-KR');
   const money = n => n === null ? '입력 대기' : format.format(n) + '원';
   const freshRoom = () => ({id:null,title:'직접 입력',source:{},sourceIncluded:{},amounts:{},included:{}});
-  const empty = () => ({personal:{},manual:freshRoom(),rooms:[],selected:null});
+  const empty = () => ({personal:{},personalExamples:{},manual:freshRoom(),rooms:[],selected:null});
   let state = empty(), host, refs, noticeTimer, storageOK = true;
   const drafts = new Map();
   const privateRooms = new Map();
@@ -77,7 +81,9 @@
       const data = JSON.parse(window.localStorage.getItem(key));
       if (data?.version !== 1) return;
       const rooms = Array.isArray(data.rooms) ? data.rooms.map(restoreRoom).filter(room => room.id) : [];
-      state = {rooms,manual:restoreRoom(data.manual),personal:pick(data.personal,personalFields,v => valid(v)),selected:rooms.some(r => r.id === data.selected) ? data.selected : null};
+      state = {rooms,manual:restoreRoom(data.manual),personal:pick(data.personal,personalFields,valid),
+        personalExamples:pick(data.personalExamples,Object.keys(monthlyExamples),v=>v===true),
+        selected:rooms.some(r => r.id === data.selected) ? data.selected : null};
       state.manual.id = null;
     } catch { /* A blocked or damaged browser store does not prevent calculation. */ }
   }
@@ -103,10 +109,26 @@
     return room.source[field] ?? null;
   }
   const included = (field,room) => room.included[field] ?? room.sourceIncluded[field] ?? false;
+  const pendingExamples = room => Object.keys(monthlyExamples).filter(field=>
+    state.personal[field] == null && !drafts.has(draftId(field,room)) && !included(field,room)
+  );
+
+  function fillExamples() {
+    const fields = pendingExamples(selected());
+    if(!fields.length)return;
+    for(const field of fields){
+      state.personal[field]=monthlyExamples[field];
+      state.personalExamples[field]=true;
+    }
+    save();
+    refresh();
+    broadcast();
+  }
 
   function calculate(room) {
     const missing = [];
     let enteredMonthly=0, enteredFields=0;
+    let exampleCount=0;
     function sum(fields, monthly) {
       let amount = 0;
       let complete = true;
@@ -116,7 +138,10 @@
         if (n === null) { complete = false; if (monthly) missing.push(field); }
         else {
           amount += n;
-          if(monthly){enteredMonthly+=n;enteredFields++;}
+          if(monthly){
+            enteredMonthly+=n;enteredFields++;
+            if(state.personalExamples[field])exampleCount++;
+          }
         }
       }
       return complete ? amount : null;
@@ -126,7 +151,7 @@
     const budget = value('budget',room);
     const balance = monthly === null || budget === null ? null : budget - monthly;
     return {housing,living,monthly,annual:monthly === null ? null : monthly*12,initial:sum(initialFields,false),
-      budget,balance,over:balance === null ? null : Math.max(0,-balance),missing,enteredMonthly:enteredFields?enteredMonthly:null,
+      budget,balance,over:balance === null ? null : Math.max(0,-balance),missing,exampleCount,enteredMonthly:enteredFields?enteredMonthly:null,
       housingShare:monthly ? Math.round(housing/monthly*100) : null,
       budgetShare:budget && monthly !== null ? Math.round(monthly/budget*100) : null};
   }
@@ -140,6 +165,7 @@
       drafts.delete(id);
       const values = personalFields.includes(field) ? state.personal : entry.amounts;
       values[field] = parsed.value;
+      delete state.personalExamples[field];
       save();
     }
     refresh();
@@ -271,6 +297,7 @@
   function refresh(force=false) {
     if(!host)return;
     const room=selected(), r=calculate(room);
+    refs.fillExamples.setAttribute('aria-disabled',String(!pendingExamples(room).length));
     for(const [field,{input,hint,error,check}] of Object.entries(refs.fields)){
       const raw=drafts.get(draftId(field,room)), amount=value(field,room), covered=utilities.includes(field)&&included(field,room);
       if(force||document.activeElement!==input)input.value=raw??(amount===null?'':format.format(amount));
@@ -285,12 +312,17 @@
         note=Object.hasOwn(room.amounts,field) ? '직접 입력 · 매물 정보 '+(source===null?'미확인':money(source)) : source===null?'매물 정보 미확인':'매물 정보';
       }else if(covered){
         note=room.sourceIncluded[field]&&room.included[field]===undefined?'매물에서 포함 확인':'별도 합산 제외';
+      }else if(state.personalExamples[field]&&amount!==null){
+        note='예시 금액';
       }else if(field==='firstRent'&&!Object.hasOwn(room.amounts,field))note='월세와 동일';
       hint.textContent=note;hint.hidden=!note;error.hidden=!invalid;
     }
     refs.mainLabel.textContent=r.monthly===null&&r.enteredMonthly!==null?'입력한 월 지출 소계':'월 총생활비';
     refs.total.textContent=money(r.monthly??r.enteredMonthly);
-    refs.status.textContent=r.missing.length?'월 지출 '+r.missing.length+'개 항목의 금액이 필요해요.':'입력한 금액을 기준으로 계산했어요.';
+    refs.status.textContent=[
+      r.missing.length ? '월 지출 '+r.missing.length+'개 항목의 금액이 필요해요.' : '',
+      r.exampleCount ? '예시 금액 '+r.exampleCount+'개가 포함된 예상치예요.' : ''
+    ].filter(Boolean).join(' ') || '입력한 금액을 기준으로 계산했어요.';
     for(const [field,output] of Object.entries(refs.outputs))output.textContent=money(r[field]);
     refs.mix.hidden=r.housingShare===null;
     if(r.housingShare!==null)refs.mix.value=r.housingShare;
@@ -321,7 +353,15 @@
     const jump=el('button','lc-jump','계산 결과 보기');jump.type='button';
     jump.addEventListener('click',()=>{refs.summary.focus();refs.summary.scrollIntoView({block:'start'});});
     const grid=el('div','lc-layout'), form=el('div','lc-form');
-    form.append(group('월 주거비','금액은 원 단위예요. 관리비에 포함된 항목을 선택하면 한 번만 계산해요.',housingFields),
+    const examples=el('div','lc-examples');
+    refs.fillExamples=el('button','lc-example-button','예시 생활비 채우기');
+    refs.fillExamples.type='button';
+    refs.fillExamples.addEventListener('click',fillExamples);
+    const exampleHelp=el('p','lc-description','빈 공과금과 생활비에 예시를 채워요. 월 예산은 직접 정할 수 있어요.');
+    exampleHelp.id='lc-example-help';
+    refs.fillExamples.setAttribute('aria-describedby',exampleHelp.id);
+    examples.append(refs.fillExamples,exampleHelp);
+    form.append(examples,group('월 주거비','금액은 원 단위예요. 관리비에 포함된 항목을 선택하면 한 번만 계산해요.',housingFields),
       group('월 생활비와 예산','지출이 없는 항목은 0을 입력해 주세요.',[...livingFields,'budget']),
       group('초기 입주 비용','보증금과 첫 달 월세는 입주 시점의 필요 현금에 포함해요. 중개보수는 예상 금액을 직접 입력해 주세요.',initialFields));
     refs.summary=report();refs.summary.tabIndex=-1;grid.append(form,refs.summary);
@@ -341,5 +381,5 @@
     return calculate(withListing(room,visibility)).monthly;
   }
   window.livingCost={init,open,clearPrivate,estimate,
-    snapshot:()=>calculate(selected()),parseAmount,setAmount,setIncluded};
+    snapshot:()=>calculate(selected()),parseAmount,setAmount,setIncluded,fillExamples};
 })();

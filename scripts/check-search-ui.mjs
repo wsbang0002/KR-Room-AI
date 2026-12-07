@@ -299,6 +299,16 @@ test('calculator imports recent and saved listings without fetching data or repl
   assert.equal(await input('rent'),'450,000');
   await page.select('#lc-listing','public:terrace');
   assert.deepEqual(await amounts(),['330,000','50,000','3,000,000','330,000','270,000','950,000']);
+  await page.click('.lc-example-button');
+  assert.deepEqual(await amounts(),['330,000','50,000','3,000,000','330,000','270,000','950,000']);
+  assert.equal(await input('electricity'),'20,000');
+  assert.equal(await input('transport'),'50,000');
+  assert.equal(await page.$eval('#lc-transport-hint',node=>node.textContent),'예시 금액');
+  assert.match(await page.$eval('.lc-report-note',node=>node.textContent),/예시 금액 7개/);
+  assert.equal(await page.$eval('.lc-total',node=>node.textContent),'830,000원');
+  await page.reload({waitUntil:'networkidle0'});
+  await page.waitForSelector('.lc-example-button',{visible:true});
+  assert.equal(await page.$eval('#lc-transport-hint',node=>node.textContent),'예시 금액');
   await page.select('#lc-listing','');
   assert.deepEqual(await amounts(),['','','','','270,000','950,000']);
   assert.deepEqual([calls('conditions').length,calls('search').length,calls('routes/walking').length],[1,1,0]);

@@ -22,7 +22,7 @@ test('the repository deployment opts in the named production site to guest inven
 
 test('same-origin guests can use published listing routes and campus lookups without unlocking private tools',async()=>{
  for(const reviewed of ['true','false']){
-  const config={...env,PUBLIC_SAVED_LISTINGS:'true',DATA_RIGHTS_REVIEWED:reviewed};
+  const config={...env,PUBLIC_SAVED_LISTINGS:'true',DATA_RIGHTS_REVIEWED:reviewed,KAKAO_REST_API_KEY:'mock-bus'};
   const settings=statusData(config);
   assert.equal(settings.publicSavedListings,true);
   assert.equal(settings.privateData,false);
@@ -38,11 +38,16 @@ test('same-origin guests can use published listing routes and campus lookups wit
   assert.equal(new Set(commands.map(args=>args[5])).size,1); // One shared TMAP daily counter.
   assert.ok(commands.every(args=>args.includes(200)));
   assert.equal((await searchDestinations({query:'강원대학교 원주캠퍼스'},options)).destinations[0].id,'knu-wonju');
-  await assert.rejects(handleWalking({...ids,mode:'bus'},options),{status:401});
+  const bus={...ids,mode:'bus'};
+  assert.equal((await handleWalking(bus,options)).reason,'daily-limit');
+  assert.ok(commands.at(-1)[5].startsWith('knuroom:route:kakao:bus:count:'));
+  assert.ok(commands.at(-1).includes(100));
   await assert.rejects(handleWalking({...ids,diagnostic:true},options),{status:401});
   await assert.rejects(handleWalking(ids,{...options,req:{headers:{'sec-fetch-site':'cross-site'}}}),{status:403});
-  await assert.rejects(handleWalking(ids,{...options,store:{get:async()=>({id:'example',rent:40,priceType:'매매',lat:37.33,lng:127.92})}}),{status:404});
-  assert.equal(commands.length,3);
+  await assert.rejects(handleWalking(bus,{...options,req:{headers:{'sec-fetch-site':'cross-site'}}}),{status:403});
+  for(const endpoint of [ids,bus]) await assert.rejects(handleWalking(endpoint,{...options,
+   store:{get:async()=>({id:'example',rent:40,priceType:'매매',lat:37.33,lng:127.92})}}),{status:404});
+  assert.equal(commands.length,4);
  }
 });
 

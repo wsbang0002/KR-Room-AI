@@ -46,6 +46,17 @@ test('estimates share personal inputs; per-room choices and initial costs surviv
  next.setAmount('food','290000');assert.equal(next.estimate(a),892000);assert.equal(next.estimate(b),946000);
 });
 
+test('comparison allowance is added once and never supplies a missing listing price',()=>{
+ const {api}=app();
+ api.open(a,{publicInventory:true});
+ apply(api,typical);
+ assert.equal(api.estimate(a,{publicInventory:true,livingAllowance:508000}),968000);
+ assert.equal(api.estimate(a,{publicInventory:true,livingAllowance:0}),460000);
+ assert.equal(api.estimate({...a,id:'unknown-fee',fee:null,total:null},{livingAllowance:508000}),null);
+ assert.equal(api.estimate(a,{livingAllowance:-1}),null);
+ assert.equal(api.snapshot().monthly,892000);
+});
+
 test('blank fields and missing maintenance or utilities stay unknown; confirmed 0 won participates in totals',()=>{
  const {api}=app();const noFee={...a,fee:null,total:null};api.open(noFee);apply(api,typical);
  assert.equal(api.snapshot().monthly,null);assert.ok(api.snapshot().missing.includes('fee'));

@@ -27,8 +27,9 @@
       collectedAt:iso(room.lastSeenAt) || iso(room.collectedAt)};
   }
   function prices(room) { return {rent:value(room.rent),fee:value(room.fee),deposit:value(room.deposit)}; }
-  function create(getStorage, now = Date.now) {
-    const entries = new Map(), publicSnapshots = new Map(), favorites = new Map(), comparison = new Map(), routes = new Map();
+  function create(getStorage, now = Date.now, elapsed = now) {
+    const entries = new Map(), publicSnapshots = new Map(), favorites = new Map(), comparison = new Map();
+    const routes = {walking:new Map(), car:new Map(), bus:new Map()};
     let observed = new Set(), storageIssue = '';
     function load() {
       let raw;
@@ -84,36 +85,47 @@
         next.add(id);
         const {walkingRoute, ...details} = room;
         const snapshot = basic(room);
+        const previous = entries.get(id);
+        if (previous && (previous.room.lat !== room.lat || previous.room.lng !== room.lng ||
+          previous.publicInventory !== isPublic)) for (const cache of Object.values(routes)) cache.delete(id);
         entries.set(id,{room:{...details,...snapshot},seenAt,publicInventory:isPublic});
         // A private response can update the current view while the public snapshot keeps its provenance.
         if (isPublic) {
           publicSnapshots.set(id,{room:snapshot,seenAt,publicInventory:true});
           if (favorites.get(id)?.publicInventory || comparison.get(id)) shouldSave = true;
         }
-        if (data.conditions?.destinationPlace) recordRoute(room,data.conditions.destinationPlace,walkingRoute);
+        if (walkingRoute && data.conditions?.destinationPlace) recordRoute(room,data.conditions.destinationPlace,walkingRoute);
       }
       observed = next;
       for (const id of entries.keys()) if (!next.has(id) && !favorites.has(id) && !comparison.has(id)) {
-        entries.delete(id); publicSnapshots.delete(id); routes.delete(id);
+        entries.delete(id); publicSnapshots.delete(id);
+        for (const cache of Object.values(routes)) cache.delete(id);
       }
       if (shouldSave) save();
     }
-    function recordRoute(room, place, route) {
+    function recordRoute(room, place, route, mode = 'walking') {
       const id = idOf(room);
-      if (!id || !entries.has(id)) return;
-      routes.delete(id);
+      if (!id || !entries.has(id) || !Object.hasOwn(routes,mode)) return false;
+      const cache = routes[mode];
+      cache.delete(id);
       const time = Date.parse(route?.calculatedAt);
-      if (!place?.verified || !place.id || route?.status !== 'success' || route.provider !== 'tmap' ||
-        route.mode !== 'walking' || route.listingId !== id || route.destinationId !== place.id ||
+      const serverTime = route?.serverTime == null ? now() : Date.parse(route.serverTime);
+      const age = serverTime - time;
+      const provider = route?.provider;
+      if (!place?.verified || !place.id || route?.status !== 'success' ||
+        (provider !== 'tmap' && !(mode === 'bus' && provider === 'kakao')) ||
+        route.mode !== mode || route.listingId !== id || route.destinationId !== place.id ||
         value(route.durationMinutes) === null || value(route.distanceMeters) === null ||
-        !Number.isFinite(time) || time > now() || now()-time >= routeLifetime) return;
-      routes.set(id,{id:place.id,name:text(place.name) || '선택한 목적지',minutes:route.durationMinutes,
-        distance:route.distanceMeters,expires:time+routeLifetime});
+        !(age >= 0 && age < routeLifetime)) return false;
+      cache.set(id,{id:place.id,name:text(place.name) || '선택한 목적지',minutes:route.durationMinutes,
+        distance:route.distanceMeters,provider,approximate:route.originApproximate!==false,expires:elapsed()+routeLifetime-age});
+      return true;
     }
-    function routeFor(id) {
-      const route = routes.get(id);
-      if (route?.expires > now()) return route;
-      routes.delete(id);
+    function routeFor(id, mode = 'walking') {
+      const cache = routes[mode];
+      const route = cache.get(id);
+      if (route?.expires > elapsed()) return route;
+      cache.delete(id);
       return null;
     }
     function addFavorite(id) {
@@ -143,12 +155,15 @@
         else { entries.delete(id); publicSnapshots.delete(id); }
         observed.delete(id);
       }
-      routes.clear();
+      for (const cache of Object.values(routes)) cache.clear();
     }
     load();
     function expiresIn() {
-      for (const id of routes.keys()) routeFor(id);
-      const times=Array.from(routes.values(),r=>r.expires-now());
+      const times=[];
+      for (const [mode,cache] of Object.entries(routes)) for (const id of cache.keys()) {
+        const route=routeFor(id,mode);
+        if(route)times.push(route.expires-elapsed());
+      }
       return times.length?Math.min(...times):null;
     }
     return {expiresIn,entry:id=>entries.get(id),searchResults:()=>Array.from(observed),
@@ -180,20 +195,27 @@
 
   function comparisonRows(store,ids,estimate,destinationId) {
     const rooms = ids.map(id=>store.entry(id).room);
-    const routes = ids.map(id=>{
-      const route=store.routeFor(id);
+    const routesFor = mode => ids.map(id=>{
+      const route=store.routeFor(id,mode);
       return !destinationId || route?.id===destinationId ? route : null;
     });
+    const walking=routesFor('walking'), car=routesFor('car'), bus=routesFor('bus');
     const monthlyCosts = rooms.map(room=>value(estimate?.(room)));
-    const sameDestination = new Set(routes.filter(Boolean).map(route=>route.id)).size <= 1;
+    const routeRows = (routes, name, includeDistance=true) => {
+      const sameDestination = new Set(routes.filter(Boolean).map(route=>route.id)).size <= 1;
+      const cell = (value,i) => value+' · '+routes[i].name+(routes[i].approximate?' · 대략적 매물 위치':'');
+      const award=sameDestination?'최단':'';
+      const rows=[[name+' 통학시간',(_,i)=>routes[i]?.minutes,(n,i)=>cell(n+'분',i),award]];
+      if(includeDistance)rows.push([name+' 통학거리',(_,i)=>routes[i]?.distance,(n,i)=>cell(n.toLocaleString('ko-KR')+'m',i),award]);
+      return rows;
+    };
     const specs = [
       ['월 총비용',r=>r.total,amount,'최저'],['보증금',r=>r.deposit,amount,'최저'],
       ['월세',r=>r.rent,amount,'최저'],['관리비',r=>r.fee,amount,'최저'],
       ['연간 주거비',r=>r.total === null ? null : r.total*12,amount,'최저'],
       ['예상 월 총생활비',(_,i)=>monthlyCosts[i],n=>amount(n/10000),'최저'],
       ['연간 예상 생활비',(_,i)=>annualCost(monthlyCosts[i]),n=>amount(n/10000),'최저'],
-      ['도보 통학시간',(_,i)=>routes[i]?.minutes,(n,i)=>n+'분 · '+routes[i].name,sameDestination?'최단':''],
-      ['도보 통학거리',(_,i)=>routes[i]?.distance,(n,i)=>n.toLocaleString('ko-KR')+'m · '+routes[i].name,sameDestination?'최단':''],
+      ...routeRows(walking,'도보'),...routeRows(car,'자동차'),...routeRows(bus,'버스',false),
       ['전용면적',r=>r.areaM2 > 0 ? value(r.areaM2) : null,n=>n.toLocaleString('ko-KR')+'㎡','최대'],
       ['층수',r=>r.floor == null ? null : String(r.floor)],
       ['방 유형',r=>text(r.roomType) || null],
@@ -208,8 +230,7 @@
       const tied = winner !== null && numeric.filter(n=>n===winner).length > 1;
       const cells = values.map((raw,i)=>({raw,label:raw===null?'확인 필요':format?format(raw,i):String(raw),
         badge:winner!==null && raw===winner?(tied?'공동 ':'')+award:'',url:label==='정보 출처'?raw:null}));
-      const different = new Set(cells.map(cell=>JSON.stringify([cell.raw,cell.label]))).size > 1 ||
-        (!sameDestination && label.startsWith('도보'));
+      const different = new Set(cells.map(cell=>JSON.stringify([cell.raw,cell.label]))).size > 1;
       return {label,cells,different};
     });
   }

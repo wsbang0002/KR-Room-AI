@@ -2,7 +2,7 @@
 
 ## 매물별 자가용 조회와 대중교통 링크
 
-공개 운영에서는 로그인 없이 매물 카드에서 목적지를 선택하고 도보·자가용 예상 시간을 조회할 수 있다. 비교 화면에서는 같은 목적지를 선택해 매물별 도보시간을 명시적으로 조회한다. 버스는 카카오맵 대중교통 링크를 제공한다. 링크를 열면 해당 매물과 목적지의 좌표로 카카오맵에서 경로를 확인할 수 있다. 링크에는 카카오 REST API 키가 필요하지 않다. [카카오맵 길찾기 URL](https://apis.map.kakao.com/web/guide/#routeurl)
+공개 운영에서는 로그인 없이 매물 카드에서 목적지를 선택하고 도보·자가용 예상 시간을 조회할 수 있다. 비교 화면은 같은 목적지까지 도보 10분 이하면 도보시간을, 10분을 초과하면 자동차·버스의 예상 시간을 표시한다. 조회마다 명시적으로 버튼을 누른다. 비교 화면의 버스 시간 조회도 공개 매물 검증, 사이트 출처 및 기존 서버 한도를 적용한다. 카카오맵 대중교통 링크를 선택하면 외부 지도에서 경로를 확인할 수 있으며 이 링크에는 카카오 REST API 키가 필요하지 않다. [카카오맵 길찾기 URL](https://apis.map.kakao.com/web/guide/#routeurl)
 
 - **자가용**은 기존 `TMAP_APP_KEY`로 자동차 경로안내를 조회한다. 앱의 `TMAP_DAILY_APP_LIMIT`(최대 200회)은 도보·자동차의 합산 한도다. TMAP Free 상품의 경로안내 한도는 하루 1,000건이며 초과 시 차단된다. [SK 요금표](https://openapi.sk.com/products/calc?menuSeq=5&svcSeq=4)
 
@@ -29,7 +29,7 @@ Vercel 서버가 `POST https://apis.openapi.sk.com/tmap/routes/pedestrian?versio
 
 ## 저장과 화면 표시
 
-TMAP Open API 약관은 저장 후 24시간이 지난 데이터의 사용을 금지한다. 기본값 `TMAP_ROUTE_CACHE_ALLOWED=false`에서는 경로 요약을 해당 페이지의 메모리에서만 재사용한다. 저장 권한을 별도로 확인하고 운영 캐시를 허용하면 보행 경로의 거리·시간과 검증용 메타데이터를 Redis에 최대 23시간 보관한다. 캐시를 읽어도 만료 시각을 연장하지 않는다. 영구 매물 레코드, JSON 백업과 브라우저 저장소에는 경로 요약을 보관하지 않는다. [TMAP API 약관의 준수사항](https://tmapapi.tmapmobility.com/terms.html)
+TMAP Open API 약관은 저장 후 24시간이 지난 데이터의 사용을 금지한다. 기본값 `TMAP_ROUTE_CACHE_ALLOWED=false`에서는 경로 요약을 해당 페이지의 메모리에서만 재사용한다. 저장 권한을 별도로 확인하고 운영 캐시를 허용하면 보행 경로의 거리·시간과 검증용 메타데이터를 Redis에 최대 23시간 보관한다. 성공 응답에는 브라우저가 경로의 남은 유효시간을 계산할 수 있도록 서버 시각을 첨부한다. 캐시를 읽어도 만료 시각을 연장하지 않는다. 영구 매물 레코드, JSON 백업과 브라우저 저장소에는 경로 요약을 보관하지 않는다. [TMAP API 약관의 준수사항](https://tmapapi.tmapmobility.com/terms.html)
 
 공식 보행자 API는 거리와 소요 시간을 출력 항목으로 제공한다. 결과 카드에는 이를 ‘TMAP 경로 기준’으로 표시한다. 확인한 공개 자료에는 타사 지도 위에 경로선이나 TMAP 유래 좌표를 겹치거나 요약을 지도 위 라벨로 올리는 이용 허락이 명시되어 있지 않다. v0.6은 OSM 지도와 별도인 카드에서만 경로 요약을 제공하며, 지도에는 독립 출처의 출발·목적지 좌표를 사용한다. 경로 형상 원문은 캐시에 저장하지 않는다. 지도 위 중첩이 필요해지면 해당 사용 방식을 SK에 확인한다. [보행자 API 상품 안내](https://openapi.sk.com/products/detail?menuSeq=45&svcSeq=4) · [TMAP API 약관](https://tmapapi.tmapmobility.com/terms.html)
 

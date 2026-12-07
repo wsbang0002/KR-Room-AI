@@ -546,6 +546,8 @@ function listingCard(room, conditions, unknown, onWalkChange) {
       updateWalking(place, route);
       onWalkChange?.(place, route);
       globalThis.roomWorkspace?.recordRoute?.(room, place, route);
+    }, (place, route) => {
+      globalThis.roomWorkspace?.recordRoute?.(room, place, route, 'car');
     }));
   }
   const information = element('div', 'listing-summary');

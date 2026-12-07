@@ -84,6 +84,13 @@ function placeFinder({labelText, submitText, initialName = '', signal, onSelect,
 
 const listingModeNames = {walking:'도보', bus:'버스', car:'자동차'};
 
+function listingTransitUrl(room, place) {
+  if (!place?.verified || !validPoint(room) || !validPoint(place)) return null;
+  return 'https://map.kakao.com/link/by/traffic/' +
+    encodeURIComponent('매물') + ',' + room.lat + ',' + room.lng + '/' +
+    encodeURIComponent('목적지') + ',' + place.lat + ',' + place.lng;
+}
+
 function listingRouteIssue(mode, reason) {
   if (mode === 'walking') return walkingIssue(reason);
   const name = listingModeNames[mode];
@@ -105,7 +112,7 @@ function listingRouteIssue(mode, reason) {
   }
 }
 
-function listingWalk(room, conditions, signal, onDestination, onWalkChange) {
+function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCarChange) {
   const panel = element('div', 'listing-walk');
   const title = element('p', 'listing-commute');
   const origin = room.approximate === false ? '매물 위치 기준' : '대략적 매물 위치 기준';
@@ -157,11 +164,10 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange) {
       const row = element('div', 'listing-travel-row');
       row.append(element('strong', '', label));
       if (mode === 'bus') {
-        if (!place?.verified || !validPoint(place)) continue;
+        const url = listingTransitUrl(room,place);
+        if (!url) continue;
         const link = element('a','listing-link listing-transit-link','카카오맵 대중교통 ↗');
-        link.href = 'https://map.kakao.com/link/by/traffic/' +
-          encodeURIComponent('매물') + ',' + room.lat + ',' + room.lng + '/' +
-          encodeURIComponent('목적지') + ',' + place.lat + ',' + place.lng;
+        link.href = url;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         row.append(link);
@@ -260,7 +266,8 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange) {
         busyMode = null;
         if (!signal.aborted) {
           render();
-          if (mode === 'walking') onWalkChange?.(place, routes.walking);
+          if (mode === 'walking') onWalkChange?.(place,routes.walking);
+          if (mode === 'car' && place) onCarChange?.(place,routes.car);
         }
       }
     }

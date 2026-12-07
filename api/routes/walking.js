@@ -5,7 +5,7 @@ import {getDestination} from '../../lib/destinations.js';
 import {withDatasetOrigin} from '../../lib/inventory.js';
 import {listingKey} from '../../lib/listing-store.js';
 import {sameOriginRequest} from '../../lib/search-session.js';
-import {admin,endpoint,HttpError,inventoryReader,publicSavedListings,readerAccess,requireReader} from '../../lib/security.js';
+import {admin,endpoint,HttpError,inventoryReader,publicSavedListings,readerAccess} from '../../lib/security.js';
 import {redis} from '../../lib/store.js';
 import {listingRouteSettings,unconfirmedRoute,validWalkingPoint,walkingRoute} from '../../lib/walking.js';
 
@@ -27,8 +27,6 @@ export async function handleWalking(body,{req,env=process.env,store,fetcher=fetc
  if(!['walking','car','bus'].includes(mode)||(mode!=='walking'&&(diagnostic||'confirmFreePlan' in body))){
   throw new HttpError(400,'매물에서 조회할 이동수단을 확인하세요.');
  }
- // Public clients open KakaoMap directions without spending a transit API request.
- if(mode==='bus'&&publicSavedListings(env))requireReader(req,env);
  const key=listingKey(listingId);
  if(typeof destinationId!=='string'||!destinationId.trim()||destinationId.length>180){
   throw new HttpError(400,'목적지 ID를 확인하세요.');

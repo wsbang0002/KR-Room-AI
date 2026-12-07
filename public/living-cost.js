@@ -430,11 +430,14 @@
     select(room,publicInventory===true);
     if(window.location.hash!=='#calculator')window.location.hash='calculator';
   }
-  function estimate(room,{publicInventory}={}) {
+  function estimate(room,{publicInventory,livingAllowance}={}) {
     if (room?.id == null) return null;
     let visibility;
     if (publicInventory !== undefined) visibility = publicInventory ? 'public' : 'private';
-    return calculate(withListing(room,visibility)).monthly;
+    const entry=withListing(room,visibility);
+    if (livingAllowance === undefined) return calculate(entry).monthly;
+    const rent=value('rent',entry), fee=value('fee',entry);
+    return rent===null || fee===null || !valid(livingAllowance) ? null : rent+fee+livingAllowance;
   }
   window.livingCost={init,open,clearPrivate,estimate,
     snapshot:()=>calculate(selected()),parseAmount,setAmount,setIncluded,fillExamples};

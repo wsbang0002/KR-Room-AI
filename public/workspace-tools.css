@@ -59,6 +59,13 @@
 .ws-decision { margin-block: 24px; }
 .ws-decision > h2 { margin-bottom: 8px; font-size: 1.35rem; }
 .ws-decision > .ws-link { display: inline-flex; align-items: center; margin-block: 4px 10px; min-height: 44px; }
+.ws-cost-settings { display: grid; gap: 6px; margin: 0 0 14px; padding: 12px; background: var(--wash); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.ws-cost-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.ws-cost-input { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
+.ws-cost-input label { font-size: .85rem; font-weight: 620; }
+.ws-cost-input input { width: 100%; min-height: 44px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--field-edge); border-radius: var(--radius-sm); }
+.ws-cost-error { color: var(--error); font-size: .88rem; }
+.ws-cost-error:empty { display: none; }
 .ws-decision-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
@@ -113,5 +120,10 @@
 .ws-tradeoff { overflow-wrap: anywhere; font-size: .94rem; }
 .ws-route-compare > button, .ws-route-compare > form { margin-top: 8px; }
 .ws-route-requests { display: grid; gap: 8px; padding: 0; margin: 12px 0 0; list-style: none; }
-.ws-route-requests li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; overflow-wrap: anywhere; }
+.ws-route-requests li { display: grid; gap: 6px; min-width: 0; padding-block: 8px; overflow-wrap: anywhere; }
+.ws-route-requests li + li { border-top: 1px solid var(--line); }
+.ws-route-actions, .ws-route-control { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.ws-route-control .ws-muted:empty { display: none; }
+.ws-route-metric { font-size: .88rem; }
+.ws-route-actions .ws-transit-link { text-decoration: none; }
 .ws-route-requests [aria-disabled="true"] { opacity: .65; cursor: default; }

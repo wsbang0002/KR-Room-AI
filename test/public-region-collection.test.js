@@ -44,7 +44,7 @@ function fixture({rows=[],pageTotal,spent=0,hard=10,offline=false,collected=[sam
 
 test('anonymous HTTP ensure and poll share a bounded region-only Actor and persist its verified results',async t=>{
  const f=fixture();
- for(const [key,value] of Object.entries(f.options.env)){
+ for(const [key,value] of Object.entries({...f.options.env,VERCEL_ENV:'production'})){
   const prior=process.env[key];process.env[key]=value;
   t.after(()=>{if(prior===undefined)delete process.env[key];else process.env[key]=prior;});
  }

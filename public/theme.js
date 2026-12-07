@@ -18,11 +18,11 @@
     const theme = choice || (system.matches ? 'dark' : 'light');
     const dark = theme === 'dark';
     root.dataset.theme = theme;
-    if (themeColor) themeColor.content = dark ? '#101010' : lightThemeColor;
+    if (themeColor) themeColor.content = dark ? '#111827' : lightThemeColor;
     const button = document.getElementById('themeToggle');
     if (!button) return;
     const nextLabel = dark ? '라이트 모드' : '다크 모드';
-    button.setAttribute('aria-label', nextLabel + '로 전환');
+    button.setAttribute('aria-label', nextLabel + ' 전환');
     const label = button.querySelector('.theme-label');
     if (label) label.textContent = nextLabel;
   }

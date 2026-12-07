@@ -31,6 +31,7 @@ test('guests can discover and filter both saved sources without exposing operati
  const result=await handleSearch({query:'원주시 무실동 관리비 포함 월 50만원 이하 원룸'},options);
  assert.equal(result.status,200);
  assert.equal(result.data.parser,'local');
+ assert.equal(result.data.publicInventory,true);
  assert.deepEqual(result.data.results.map(item=>item.id).sort(),['dataset','stored']);
  const stored=result.data.results.find(item=>item.id==='stored');
  assert.equal(stored.total,40);

@@ -3,38 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preload" as="image" type="image/webp" media="(max-width: 699px)" href="/images/studio-room-mobile.webp" fetchpriority="high">
+  <link rel="preload" as="image" type="image/webp" media="(min-width: 700px)" href="/images/studio-room-small.webp"
+    imagesrcset="/images/studio-room-small.webp 768w, /images/studio-room.webp 1536w"
+    imagesizes="(max-width: 699px) calc(100vw - 40px), (min-width: 1264px) 530px, 45vw" fetchpriority="high">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f1efe5">
-  <meta name="description" content="원하는 동네와 예산, 통학 조건을 말하듯 입력하고 월세와 관리비를 함께 비교하는 KNU Room AI.">
+  <meta name="theme-color" content="#f7f8fa">
+  <meta name="description" content="원하는 동네와 예산을 말하듯 검색하세요. KNU Room AI에서 월세, 관리비, 통학시간과 생활비를 함께 비교할 수 있습니다.">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="KNU Room AI">
+  <meta property="og:title" content="KNU Room AI · 자취방 찾기">
+  <meta property="og:description" content="월세부터 관리비, 통학시간, 생활비까지 한 번에 비교하세요.">
+  <meta property="og:url" content="https://kr-room-ai.vercel.app/">
+  <meta property="og:image" content="https://kr-room-ai.vercel.app/images/share-home.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="KNU Room AI 서비스 소개와 AI로 제작한 원룸 인테리어 예시">
+  <meta name="twitter:card" content="summary_large_image">
   <title>KNU Room AI · 자취방 찾기</title>
-  <script src="/theme.js"></script>
-  <link rel="preload" as="image" href="/images/studio-room.webp">
+  <link rel="icon" type="image/svg+xml" href="/brand.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/home.css">
+  <script src="/theme.js"></script>
   <script src="/search-info.js" defer></script>
   <script src="/search-login.js" defer></script>
   <script src="/listing-walk.js" defer></script>
   <script src="/collect-region.js" defer></script>
-  <link rel="stylesheet" href="/wonju-map.css">
-  <script src="/wonju-map.js" defer></script>
   <script src="/listing-view.js" defer></script>
+  <script src="/living-cost.js" defer></script>
+  <script src="/room-workspace-model.js" defer></script>
+  <script src="/room-workspace.js" defer></script>
+  <script src="/property-map.js" defer></script>
   <script src="/empty-region-collection.js" defer></script>
   <script src="/condition-chips.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
-<body>
+<body class="home-page">
   <a class="skip-link" href="#search">방 검색으로 바로가기</a>
   <header class="site-header">
     <div class="shell masthead">
       <a class="brand" href="/" aria-label="KNU Room AI 홈">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <img class="identity-symbol" src="/brand.svg" width="36" height="36" alt="">
         <span>KNU Room <b>AI</b></span>
       </a>
-      <nav class="main-nav" aria-label="주요 메뉴">
-        <a href="#search">방 찾기</a>
-        <a href="#results">검색 결과</a>
+      <nav class="main-nav" id="mainNav" aria-label="주요 메뉴">
+        <a href="#search" aria-current="location">방 찾기</a>
+        <a href="#map">지도 탐색</a>
+        <a href="#compare">매물 비교</a>
+        <a href="#favorites">관심 매물</a>
+        <a href="#calculator">생활비 계산기</a>
         <a href="#guide">이용 안내</a>
       </nav>
       <div class="header-actions">
+        <button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="mainNav">메뉴</button>
         <button class="theme-toggle" id="themeToggle" type="button" aria-label="화면 테마 전환">
           <span class="theme-moon" aria-hidden="true"></span>
           <span class="theme-sun" aria-hidden="true">☀</span>
@@ -45,42 +67,65 @@
     </div>
   </header>
   <main>
-    <section class="hero" aria-labelledby="heroTitle">
-      <div class="hero-picture" aria-hidden="true"><img src="/images/studio-room.webp" width="1536" height="1024" alt="" fetchpriority="high"></div>
-      <div class="shell hero-inner">
-        <h1 id="heroTitle">어느 동네에<br><em>살고 싶나요?</em></h1>
-        <p>원하는 동네와 예산을 알려주세요.<br class="mobile-break"> 관리비와 통학시간까지 함께 살펴볼게요.</p>
+    <section id="search" class="home-hero" data-discovery tabindex="-1" aria-labelledby="heroTitle">
+      <div class="shell">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <h1 id="heroTitle">좋은 자취방을 찾는 <span>가장 똑똑한 방법.</span></h1>
+            <p class="hero-description">월세부터 관리비, 통학시간, 생활비까지 한 번에 비교하세요.</p>
+            <div class="search-editor">
+              <div class="editor-heading">
+                <label id="queryLabel" for="query">어떤 방을 찾으세요?</label>
+                <button class="reset" id="resetSearch" type="button" hidden>조건 초기화</button>
+              </div>
+              <form id="searchForm">
+                <div class="search-box">
+                  <textarea id="query" rows="2" maxlength="1200" aria-describedby="queryHelp" placeholder="흥업면에서 관리비 포함 50만 원 이하이고 학교까지 도보 15분 이내인 원룸을 찾아줘."></textarea>
+                  <button id="submit" class="search-action" type="submit">
+                    <svg aria-hidden="true" class="home-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+                    <span id="submitLabel">방 찾기</span>
+                  </button>
+                </div>
+                <p id="queryHelp" class="sr-only">조건을 입력하고 방 찾기를 누르세요. 아래 예시를 선택하면 입력창에서 내용을 바꿀 수 있습니다.</p>
+              </form>
+              <div class="prefill-list" role="group" aria-label="검색어 예시">
+                <button type="button" data-prefill="관리비를 포함해 월 총비용 50만 원 이하인 방을 찾아줘.">월 총비용 50만 원 이하</button>
+                <button type="button" data-prefill="원주캠퍼스까지 도보 15분 이내인 방을 찾아줘.">캠퍼스 도보 15분 이내</button>
+                <button type="button" data-prefill="보증금 500만 원 이하인 방을 찾아줘.">보증금 500만 원 이하</button>
+                <button type="button" data-prefill="원주시 흥업면에서 원룸을 찾아줘.">흥업면 원룸</button>
+              </div>
+            </div>
+          </div>
+          <figure class="hero-media">
+            <picture>
+              <source media="(max-width: 699px)" type="image/webp" srcset="/images/studio-room-mobile.webp" width="768" height="274">
+              <img src="/images/studio-room-small.webp" srcset="/images/studio-room-small.webp 768w, /images/studio-room.webp 1536w" sizes="(max-width: 699px) calc(100vw - 40px), (min-width: 1264px) 530px, 45vw" width="1536" height="1024" alt="" fetchpriority="high">
+            </picture>
+            <figcaption>원룸 인테리어 예시 · AI 제작 이미지</figcaption>
+          </figure>
+        </div>
+        <div class="search-context">
+          <div id="conditions" class="condition-list" role="group" aria-label="적용한 검색 조건"></div>
+          <div class="condition-undo" id="conditionUndo" hidden>
+            <span id="undoMessage" role="status"></span>
+            <button id="undoCondition" type="button">실행 취소</button>
+          </div>
+          <p id="conversation" class="conversation" role="status" aria-live="polite"></p>
+          <p id="interpretationNote" class="interpretation-note"></p>
+          <div id="regionChoices" class="choice-list"></div>
+        </div>
+        <details class="region-map home-map">
+          <summary>
+            <svg class="home-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3.5 6.5 5.5-3 6 3 5.5-3v14l-5.5 3-6-3-5.5 3zM9 3.5v14m6-11v14"/></svg>
+            원주 지도에서 동네 찾기
+            <svg class="home-icon detail-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg>
+          </summary>
+          <div id="wonjuMap"></div>
+        </details>
       </div>
     </section>
 
-    <div class="shell work-area">
-      <section id="search" class="composer" tabindex="-1" aria-labelledby="queryLabel">
-        <div class="composer-head">
-          <h2><label for="query" id="queryLabel">어떤 방을 찾으세요?</label></h2>
-          <button class="reset" id="resetSearch" type="button" hidden>조건 초기화</button>
-        </div>
-        <form id="searchForm">
-          <div class="query-box">
-            <span class="query-glass" aria-hidden="true"></span>
-            <textarea id="query" rows="2" maxlength="1200" aria-describedby="queryHelp" placeholder="원주시 무실동에서 관리비 포함 월 50만 원 이하인 원룸 찾아줘"></textarea>
-            <button id="submit" class="search-action" type="submit"><span id="submitLabel">방 찾기</span><span class="arrow" aria-hidden="true">→</span></button>
-          </div>
-          <p id="queryHelp" class="sr-only">조건을 입력하고 검색하세요. 다음 입력에서 바꾸고 싶은 조건만 말할 수 있습니다.</p>
-        </form>
-        <details class="region-map">
-          <summary>지도에서 동네 찾기</summary>
-          <div id="wonjuMap"></div>
-        </details>
-        <div id="conditions" class="condition-list" aria-label="적용한 검색 조건"></div>
-        <div class="condition-undo" id="conditionUndo" hidden>
-          <span id="undoMessage" role="status"></span>
-          <button id="undoCondition" type="button">실행 취소</button>
-        </div>
-        <p id="conversation" class="conversation" role="status" aria-live="polite"></p>
-        <p id="interpretationNote" class="interpretation-note"></p>
-        <div id="regionChoices" class="choice-list"></div>
-      </section>
-
+    <div class="shell work-area" data-discovery>
       <section id="publicRoute" class="public-route" aria-labelledby="publicRouteTitle" hidden>
         <div class="route-intro">
           <h2 id="publicRouteTitle">공개 장소 간 도보 경로</h2>
@@ -98,13 +143,16 @@
 
       <section id="results" tabindex="-1" class="results" data-state="ready" aria-labelledby="resultsTitle">
         <div class="section-heading">
-          <h2 id="resultsTitle">검색 결과</h2>
+          <div class="result-title-line"><h2 id="resultsTitle">검색 결과</h2><span id="resultCount" hidden></span></div>
+          <a href="#search" id="editConditions" hidden>조건 수정</a>
+          <p id="resultConditions" hidden></p>
         </div>
         <div class="result-state">
-          <span class="result-symbol" aria-hidden="true"><i></i></span>
+          <span class="result-symbol" aria-hidden="true"><svg class="home-icon" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg></span>
           <p id="status" role="status" aria-live="polite">원하는 조건을 입력하면 여기에서 매물을 비교할 수 있어요.</p>
           <p id="emptyCollectionFeedback" role="status" aria-live="polite" hidden></p>
         </div>
+        <div id="resultSkeleton" aria-hidden="true"><div></div><div></div></div>
         <div id="collectionPanel" class="collection-panel" hidden>
           <div class="collection-actions">
             <button type="button" class="choice-button" id="recoverCollection" aria-controls="collectionFeedback" disabled>이전 수집 상태 확인</button>
@@ -113,12 +161,17 @@
           </div>
           <p id="collectionFeedback" class="muted" role="status"></p>
         </div>
+        <div id="mapViewTabs" class="map-view-tabs" role="group" aria-label="검색 결과 보기">
+          <button type="button" id="listViewButton" aria-pressed="true" aria-controls="cards">목록 보기</button>
+          <button type="button" id="mapViewButton" aria-pressed="false" aria-controls="map">지도 보기</button>
+        </div>
         <div id="listingControls" class="listing-controls" hidden>
           <div class="listing-tools">
             <label for="listingSort">정렬
               <select id="listingSort">
                 <option value="recommended">추천순</option>
-                <option value="cost">월세 + 관리비 낮은 순</option>
+                <option value="cost">월 총비용 낮은 순</option>
+                <option value="deposit">보증금 낮은 순</option>
                 <option value="walk">도보시간 짧은 순</option>
               </select>
             </label>
@@ -136,42 +189,89 @@
           </div>
           <p id="listingViewStatus" role="status" aria-live="polite"></p>
         </div>
+        <section id="map" class="property-map" hidden tabindex="-1" aria-label="매물 지도"></section>
         <div id="cards" class="listings"></div>
         <h3 id="unknownTitle" class="unknown-title" hidden>조건 확인이 필요한 매물</h3>
         <div id="unknownCards" class="listings"></div>
       </section>
 
-      <section id="guide" tabindex="-1" class="guide" aria-labelledby="guideTitle">
+      <section id="guide" tabindex="-1" class="guide home-guide" aria-labelledby="guideTitle">
         <h2 id="guideTitle">이용 안내</h2>
         <div class="guide-items">
           <details>
-            <summary>처음 검색하는 지역의 매물도 볼 수 있나요?</summary>
-            <p>로그인 없이 검색할 수 있어요. 선택한 지역에 저장된 매물이 없으면 새로 수집해 저장하고, 이후에는 저장된 매물을 먼저 보여 줘요. 해당 지역에 매물이 있지만 예산이나 옵션이 맞지 않으면 조건을 바꿔 보세요.</p>
+            <summary>자취방은 어떻게 검색하나요?</summary>
+            <p>원하는 지역과 예산, 방 유형을 한 문장으로 적고 ‘방 찾기’를 누르세요. 전국 시·군·구와 읍·면·동을 검색할 수 있어요. 저장된 매물이 없는 지역은 수집 설정과 한도에 따라 새로 조회해요.</p>
           </details>
           <details>
-            <summary>검색하던 조건은 어떻게 바꾸나요?</summary>
-            <p>“지역만 단계동으로 바꿔줘”처럼 바꿀 내용만 이어서 입력하세요. 같은 이름의 동이 여러 곳이면 시·군·구를 한 번 더 확인해요. 조건 옆의 ×를 누르면 하나씩 지울 수 있어요. 지도에서 다른 동네를 선택해도 설정한 예산과 방 유형은 유지돼요.</p>
+            <summary>기존 검색 조건은 어떻게 바꾸나요?</summary>
+            <p>‘지역만 단계동으로 바꿔줘’처럼 달라진 조건만 입력하세요. 나머지 예산과 방 유형은 유지돼요. 같은 이름의 동네가 여러 곳이면 지역을 한 번 더 확인해요. 적용된 조건을 하나씩 지우거나 ‘조건 초기화’로 다시 시작할 수 있어요.</p>
           </details>
           <details>
-            <summary>월 총비용과 통학 시간은 어떻게 계산하나요?</summary>
-            <p>월 총비용은 월세와 관리비의 합이에요. 경로 조회 권한이 있는 화면에서는 매물 카드에서 목적지를 선택해 도보·자가용 예상 시간을 확인할 수 있어요. 대중교통 경로는 카드의 카카오맵 링크에서 확인하세요. 출발점이나 캠퍼스 출입구에 따라 실제 시간은 달라질 수 있어요.</p>
+            <summary>월 총비용은 어떻게 계산하나요?</summary>
+            <p>월세와 매달 내는 관리비를 더해요. 보증금은 별도로 표시해요. 관리비가 공개되지 않은 매물은 월 총비용을 확정할 수 없어요. 전기·가스 등 별도 사용료는 계약 전에 확인하세요.</p>
+          </details>
+          <details>
+            <summary>통학시간은 어떻게 계산하나요?</summary>
+            <p>경로 조회를 사용할 수 있으면 매물에서 목적지까지 TMAP 도보·자가용 예상 시간을 확인할 수 있어요. 출발 위치나 경로가 확인되지 않으면 시간도 미확인으로 표시해요. 대중교통은 매물의 카카오맵 링크에서 확인하세요.</p>
+          </details>
+          <details>
+            <summary>조건 확인이 필요한 매물은 무엇인가요?</summary>
+            <p>관리비나 통학시간 등 요청한 조건을 판단할 정보가 부족한 매물이에요. 확인된 결과와 구분해서 보여 드려요. 빠진 정보는 원본 매물이나 중개사에게 확인하세요.</p>
+          </details>
+          <details>
+            <summary>지도 위치는 얼마나 정확한가요?</summary>
+            <p>좌표를 확인할 수 있는 매물을 지도에 표시해요. 대략적인 위치는 실제 건물이나 출입구와 다를 수 있어요. 좌표가 없는 매물도 목록에서 확인할 수 있어요.</p>
+          </details>
+          <details>
+            <summary>매물은 어떻게 비교하나요?</summary>
+            <p>매물 카드에서 ‘비교’로 2개에서 4개까지 선택한 뒤 ‘매물 비교’를 여세요. 보증금, 월 총비용, 통학시간, 면적을 나란히 비교할 수 있어요. 통학시간은 같은 목적지로 확인된 값끼리 비교하세요.</p>
+          </details>
+          <details>
+            <summary>관심 매물은 어디에 저장되나요?</summary>
+            <p>매물의 하트를 누르면 이 브라우저에 저장돼요. 위 메뉴의 ‘관심 매물’에서 저장한 방을 다시 보거나 하트를 눌러 해제할 수 있어요. 브라우저의 사이트 데이터를 지우면 기록도 삭제돼요.</p>
+          </details>
+          <details>
+            <summary>다른 기기에서도 관심 매물을 확인할 수 있나요?</summary>
+            <p>관심 매물은 저장한 기기의 같은 브라우저에서 볼 수 있어요. 다른 기기와의 동기화는 지원하지 않아요. 비공개 창에서는 창을 닫을 때 기록이 사라질 수 있어요.</p>
+          </details>
+          <details>
+            <summary>자취 생활비 계산기는 어떻게 사용하나요?</summary>
+            <p>‘생활비 계산기’에서 월세, 관리비, 식비와 교통비 등 예상 지출을 입력하세요. 매물에서 계산기를 열면 확인된 가격으로 시작할 수 있어요. 관리비에 포함된 공과금은 중복으로 더하지 않도록 표시하세요. 보증금 등 초기 입주 비용은 월 지출과 구분해요.</p>
+          </details>
+          <details>
+            <summary>실제 계약 전 무엇을 확인해야 하나요?</summary>
+            <p>원본 매물과 중개사를 통해 공실 여부, 정확한 주소, 보증금·월세, 관리비에 포함된 항목을 확인하세요. 지도상의 위치와 통학시간은 실제 출입구나 이동 경로에 따라 달라질 수 있어요.</p>
           </details>
         </div>
       </section>
     </div>
+    <div class="shell tool-pages">
+      <section id="compare" class="tool-page" data-tool-page hidden tabindex="-1" aria-labelledby="workspaceCompareTitle">
+        <h1 class="tool-page-heading" id="workspaceCompareTitle">매물 비교</h1>
+        <div id="workspaceCompareContent"></div>
+      </section>
+      <section id="favorites" class="tool-page" data-tool-page hidden tabindex="-1" aria-labelledby="workspaceFavoritesTitle">
+        <h1 class="tool-page-heading" id="workspaceFavoritesTitle">관심 매물</h1>
+        <div id="workspaceFavoritesContent"></div>
+      </section>
+      <section id="calculator" class="tool-page" data-tool-page hidden tabindex="-1" aria-labelledby="living-cost-title"></section>
+    </div>
+    <div class="shell">
+      <div id="compareTray" hidden></div>
+      <p id="toolNotice" role="status" aria-live="polite"></p>
+    </div>
   </main>
-  <footer class="site-footer">
-    <div class="shell footer-inner">
-      <a class="footer-brand" href="/">KNU Room AI</a>
-      <div>
+  <footer class="site-footer home-footer">
+    <div class="shell">
+      <div class="footer-top">
+        <a class="footer-brand" href="/" aria-label="KNU Room AI 홈"><img src="/brand.svg" width="28" height="28" alt="">KNU Room AI</a>
         <nav class="policy-nav" aria-label="서비스 정책">
           <a href="/privacy.html">개인정보 처리 안내</a>
           <a href="/terms.html">서비스 이용약관</a>
         </nav>
-        <p>매물의 가격과 공실 여부는 계약 전 확인해 주세요.</p>
-        <p>첫 화면의 원룸 이미지는 AI로 제작한 예시입니다.</p>
-        <p>행정구역 자료 · 통계청 SGIS(공공누리 제1유형), vuski/admdongkor(CC BY 4.0), 2026.04.01 명칭 추출·재구성</p>
       </div>
+      <p>매물 가격과 공실 여부는 계약 전 확인해 주세요.</p>
+      <p class="source-credit">행정구역 자료 · 통계청 SGIS(공공누리 제1유형), vuski/admdongkor(CC BY 4.0), 2026.04.01 명칭 추출·재구성</p>
     </div>
   </footer>
 </body>

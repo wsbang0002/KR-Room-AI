@@ -1,0 +1,103 @@
+.property-map { margin-top: 16px; scroll-margin-top: 84px; color: var(--ink); }
+.results[data-view="map"] > :is(#cards,#unknownCards,#unknownTitle) { display: none; }
+.pm-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: clamp(12px, 2vw, 28px); }
+.pm-sidebar, .pm-rail { min-width: 0; }
+.pm-sidebar { padding: 6px 0; }
+.pm-heading { font: 700 1.18rem/1.5 var(--sans); }
+.pm-count, .pm-location-status, .pm-room-address, .pm-summary p, .pm-credit { color: var(--muted); }
+.pm-count { margin: 3px 0 12px; font-size: .86rem; }
+.pm-rooms { display: grid; gap: 8px; }
+.property-map .pm-room {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline;
+  column-gap: 8px; padding: 14px; width: 100%; text-align: start; border-color: var(--line);
+}
+.property-map .pm-room[aria-pressed="true"] { background: var(--wash); border-color: var(--action); box-shadow: inset 3px 0 var(--action); }
+.pm-room-title, .pm-room-address, .pm-summary h3, .pm-summary p { overflow-wrap: anywhere; }
+.pm-room-address { grid-column: 1/-1; margin-top: 5px; font-weight: 450; font-size: .82rem; }
+.pm-rail {
+  --map-water: #dcebf2;
+  --map-land: #f1f1df;
+  --map-area: #e9ecd8;
+  --map-line: #a1a997;
+  --map-label: #454e42;
+  --map-campus: #713415;
+  position: sticky; top: 80px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+}
+:root[data-theme="dark"] .pm-rail {
+  --map-water: #1a2d3b;
+  --map-land: #35413e;
+  --map-area: #3d4944;
+  --map-line: #75877c;
+  --map-label: #e9efe9;
+  --map-campus: #ffd6a1;
+}
+.pm-toolbar { display: flex; gap: 4px; align-items: center; padding: 6px; flex-wrap: wrap; }
+.pm-toolbar button { border-color: var(--line); padding-inline: 10px; }
+.pm-toolbar .pm-tool { font-size: 1.25rem; padding: 0; }
+.pm-back { margin-inline-start: auto; }
+.pm-map-canvas {
+  position: relative; width: 100%; isolation: isolate; overflow: hidden;
+  height: clamp(315px, 52vh, 590px); height: clamp(315px, 52svh, 590px);
+  background: var(--map-water); cursor: grab; touch-action: pan-y pinch-zoom;
+}
+.pm-map-canvas:active { cursor: grabbing; }
+.pm-geography, .pm-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pm-overlay { pointer-events: none; overflow: hidden; }
+.pm-province, .pm-district { fill: var(--map-land); stroke: var(--map-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pm-district:nth-child(3n+1) { fill: var(--map-area); }
+.pm-geography text { fill: var(--map-label); stroke: var(--map-land); paint-order: stroke; stroke-linejoin: round; font-family: var(--sans); font-weight: 550; }
+.pm-campus, .property-map .pm-marker, .property-map .pm-cluster { position: absolute; transform: translate(-50%, -50%); }
+.pm-campus { padding: 2px 4px; border-radius: 4px; background: var(--surface); color: var(--map-campus); font: 700 .73rem/1.45 var(--sans); white-space: nowrap; }
+.pm-campus::before { content: '◆'; margin-right: 3px; }
+.property-map .pm-marker, .property-map .pm-cluster {
+  pointer-events: auto; white-space: nowrap; padding: 5px 10px; border-radius: 18px;
+  border: 2px solid var(--action); color: var(--ink); background: var(--surface);
+  box-shadow: 0 2px 8px #10182830; min-height: 44px; line-height: 1; font-weight: 700;
+}
+.property-map .pm-cluster { border-style: double; border-width: 3px; }
+.property-map .pm-marker[aria-pressed="true"], .property-map .pm-has-selected { z-index: 1; color: var(--action-text); background: var(--action); outline: 2px solid var(--surface); }
+.pm-legend { position: absolute; bottom: 7px; left: 7px; display: flex; align-items: center; gap: 8px; padding: 3px 7px; border-radius: 5px; background: var(--surface); font: 600 .7rem/1.25 var(--sans); pointer-events: none; }
+.pm-scale { display: block; width: 50px; text-align: center; border-bottom: 2px solid var(--ink); }
+.pm-cluster-menu {
+  position: absolute; inset: auto 6px 6px; z-index: 2; padding: 8px;
+  max-height: 66%; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px;
+  box-shadow: 0 4px 20px #15192233;
+}
+.pm-cluster-top, .pm-summary-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pm-cluster-choice { width: 100%; margin-top: 4px; padding-inline: 8px; text-align: start; overflow-wrap: anywhere; }
+.pm-summary { border-block-start: 1px solid var(--line); padding: 14px; }
+.pm-summary-line { flex-wrap: wrap; }
+.pm-summary h3 { margin: 0; font-size: 1rem; }
+.pm-summary p { margin: 4px 0 0; font-size: .875rem; }
+.property-map .pm-summary-link, .property-map .pm-retry { padding: 0 4px; border-color: transparent; background: transparent; color: var(--link); text-decoration: underline; text-underline-offset: .18em; }
+.pm-location-status:not(:empty) { padding: 8px 14px; font-size: .86rem; }
+.pm-credit { border-block-start: 1px solid var(--line); font-size: .8rem; }
+.pm-credit summary { display: list-item; width: fit-content; min-height: 44px; padding: 12px 14px; }
+.pm-credit p { padding: 0 14px 12px; }
+.pm-credit a { color: var(--link); text-underline-offset: 2px; }
+.pm-selected-card { outline: 2px solid var(--action); outline-offset: -2px; }
+.property-map :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.pm-map-canvas:focus-visible { outline-offset: -4px; }
+.pm-pan summary { min-height: 44px; padding: 10px 8px; font-size: .82rem; }
+.pm-pan-keys { display: flex; gap: 3px; }
+@media (max-width: 760px) {
+  .pm-layout { display: block; }
+  .pm-sidebar { display: none; }
+  .pm-rail { position: relative; top: auto; }
+  .pm-map-canvas { height: clamp(270px, 45vh, 470px); height: clamp(270px, 45svh, 470px); }
+  .pm-summary { padding-bottom: max(12px,env(safe-area-inset-bottom)); }
+  .pm-summary-line > * { max-width: 100%; }
+}
+.pm-locality {
+  position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px);
+  padding: 3px 8px; border-radius: 5px; pointer-events: none;
+  background: var(--surface); color: var(--ink); font: 600 .75rem/1.5 var(--sans);
+}
+.pm-pan summary { min-width: 44px; }
+@media (max-width: 380px) {
+  .pm-toolbar { padding: 4px; gap: 2px; }
+  .pm-toolbar button { padding-inline: 6px; }
+  .pm-pan summary { padding-inline: 4px; }
+}

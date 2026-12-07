@@ -27,4 +27,4 @@ export async function handleConditions(body,{req,env=process.env,fetcher=fetch,s
   return report(local,'fallback','unavailable');
  }
 }
-export default endpoint('POST',req=>handleConditions(req.body,{req}));
+export default endpoint('POST',(req,res,env)=>handleConditions(req.body,{req,env}));

@@ -51,9 +51,9 @@ export async function handleWalking(body,{req,env=process.env,store,fetcher=fetc
 }
 
 // A route's string status is application data. Only the endpoint wrapper sets HTTP status.
-const calculate=endpoint('POST',async req=>({data:await handleWalking(req.body,{req})}));
-const places=endpoint('GET',req=>{
- if(publicSavedListings())requireReader(req,process.env);
+const calculate=endpoint('POST',async(req,res,env)=>({data:await handleWalking(req.body,{req,env})}));
+const places=endpoint('GET',(req,res,env)=>{
+ if(publicSavedListings(env))requireReader(req,env);
  if(req.query?.places!=='public')throw new HttpError(400,'공개 장소 목록을 선택해 주세요.');
  return publicWalkingPlaces();
 });

@@ -37,6 +37,8 @@ PUBLIC_SAVED_LISTINGS=true
 
 Production 환경에 적용하고 저장한 다음 **Deployments → Redeploy**합니다. 키를 등록해도 이전 배포에는 자동 반영되지 않을 수 있습니다. 다른 프로젝트나 Preview에만 등록하지 않도록 확인하세요.
 
+웹 API는 Vercel 시스템 환경변수 `VERCEL=1`, `VERCEL_ENV=production`을 확인한 배포에서만 공급자 설정을 사용합니다. 로컬 개발 서버와 Vercel Preview·Development에서는 키를 설정해도 검색에 로컬 파서와 파일 저장 자료를 사용합니다. 해당 환경의 연결 검사, Redis PIN, Actor 수집과 실경로 조회에는 외부 자격을 전달하지 않습니다. `npm run redis:inspect` 등 운영 CLI는 실행자가 지정한 Redis에 직접 연결합니다.
+
 일반 검색은 Gemini 3.6 Flash를 사용합니다. Vercel 배포에 사용할 모델은 저장소의 `vercel.json`에서 `env.GEMINI_PRIMARY_MODEL`로 지정합니다. 이 설정이 기존 `GEMINI_MODEL`보다 우선합니다. 운영 도메인의 `GET /api/status`에서 `analysisProvider`와 `geminiModel`을 확인할 수 있습니다.
 
 ## 3. 버튼 하나로 연결 검사

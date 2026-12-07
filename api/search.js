@@ -76,7 +76,8 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
  const hasJob=Object.hasOwn(body,'jobId');
  if(hasJob)requireCollector(req,env);
  const reader=readerAccess(req,env);
- const savedOnly=!reader&&publicSavedListings(env);
+ const sharingEnabled=publicSavedListings(env);
+ const savedOnly=!reader&&sharingEnabled;
  if(!reader&&!savedOnly&&env.DATA_RIGHTS_REVIEWED!=='true')throw new HttpError(401,'로그인이 필요합니다.');
  const hasConfirmed=Object.hasOwn(body,'confirmedConditions');
  const confirmed=body.confirmedConditions;
@@ -139,6 +140,7 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
   ranked.unverified=ranked.unverified.map(publicListing);
  }
  const pendingRoute=ranked.unverified.some(item=>item.missingConditions.includes('이동시간'));
- return {status:200,data:{mode:'real',...parsed,ai:undefined,dataSource:loaded.source,coverage,conditions,count:loaded.items.length,nearCampusVerifiedCount:loaded.items.filter(x=>x.nearCampusVerified).length,...ranked,collectionNeeded:!ranked.results.length&&!pendingRoute&&['available','empty'].includes(coverage.state),notice:loaded.notice}};
+ const publicInventory=!reader?.canCollect&&(sharingEnabled||env.DATA_RIGHTS_REVIEWED==='true');
+ return {status:200,data:{mode:'real',...parsed,ai:undefined,publicInventory,dataSource:loaded.source,coverage,conditions,count:loaded.items.length,nearCampusVerifiedCount:loaded.items.filter(x=>x.nearCampusVerified).length,...ranked,collectionNeeded:!ranked.results.length&&!pendingRoute&&['available','empty'].includes(coverage.state),notice:loaded.notice}};
 }
-export default endpoint('POST',req=>handleSearch(req.body,{req}));
+export default endpoint('POST',(req,res,env)=>handleSearch(req.body,{req,env}));

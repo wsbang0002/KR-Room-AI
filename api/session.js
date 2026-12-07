@@ -21,13 +21,13 @@ function credential(req){
  return value.slice(7);
 }
 
-const login=endpoint('POST',async(req,res)=>{
+const login=endpoint('POST',async(req,res,env)=>{
  checkOrigin(req);
  const key=credential(req);
  const presentation=isPresentationPin(key);
  let deadline=null;
  if(presentation){
-  deadline=await verifyPresentationPin(key,req,process.env);
+  deadline=await verifyPresentationPin(key,req,env);
   if(deadline===null)throw new HttpError(401,'로그인 키를 확인해 주세요.');
  }else{
   try{admin(req);}catch{throw new HttpError(401,'로그인 키를 확인해 주세요.');}
@@ -38,12 +38,12 @@ const login=endpoint('POST',async(req,res)=>{
  return sessionInfo(session.expiresAt,!presentation);
 });
 
-const activate=endpoint('PUT',req=>{
+const activate=endpoint('PUT',(req,res,env)=>{
  checkOrigin(req);
  credential(req);
  admin(req);
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw new HttpError(415,'JSON 형식으로 요청해 주세요.');
- return activatePresentationPin(req.body?.pin,process.env);
+ return activatePresentationPin(req.body?.pin,env);
 });
 
 const logout=endpoint('DELETE',(req,res)=>{

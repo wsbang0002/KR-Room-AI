@@ -1,6 +1,12 @@
-function createListingView({controls,sort,amenities,summary,cards,unknownCards,unknownTitle}) {
+function listingMonthlyTotal(room) {
+  return [room.total, room.rent, room.fee].every(value => Number.isFinite(value) && value >= 0) ? room.total : null;
+}
+
+function createListingView({controls,sort,amenities,summary,cards,unknownCards,unknownTitle,count}) {
   let groups = [[], []];
   let searchPlace = null;
+  let conditions = null;
+  let showCount = false;
   let generation = 0;
 
   function selectedAmenities() {
@@ -24,7 +30,11 @@ function createListingView({controls,sort,amenities,summary,cards,unknownCards,u
   }
 
   function sortValue(entry, place) {
-    if (sort.value === 'cost') return Number.isFinite(entry.room.total) && entry.room.total >= 0 ? entry.room.total : null;
+    if (sort.value === 'cost') return listingMonthlyTotal(entry.room);
+    if (sort.value === 'deposit') {
+      const deposit = entry.room.deposit;
+      return Number.isFinite(deposit) && deposit >= 0 ? deposit : null;
+    }
     return place && entry.place?.id === place.id ? entry.minutes : null;
   }
 
@@ -42,6 +52,7 @@ function createListingView({controls,sort,amenities,summary,cards,unknownCards,u
       if (container.moveBefore) container.moveBefore(entry.card, before);
       else container.insertBefore(entry.card, before);
     }
+    return ordered;
   }
 
   function render() {
@@ -52,9 +63,14 @@ function createListingView({controls,sort,amenities,summary,cards,unknownCards,u
     }));
     const visible = visibleGroups.flat();
     const target = sort.value === 'walk' ? walkTarget(visible) : {};
-    arrange(groups[0], cards, target.place);
-    arrange(groups[1], unknownCards, target.place);
+    const ordered = [...arrange(groups[0], cards, target.place), ...arrange(groups[1], unknownCards, target.place)];
+    globalThis.propertyMap?.setRooms(ordered.filter(entry => !entry.card.hidden).map(entry => entry.room), conditions);
     unknownTitle.hidden = !visibleGroups[1].length;
+    if (count) {
+      count.hidden = !showCount;
+      const pendingCount = visibleGroups[1].length;
+      count.textContent = showCount ? visible.length + '건' + (pendingCount ? ' · 조건 확인 필요 ' + pendingCount + '건' : '') : '';
+    }
 
     const notes = [];
     if (selected.length) {
@@ -70,8 +86,8 @@ function createListingView({controls,sort,amenities,summary,cards,unknownCards,u
         notes.push(`${target.place.name}까지 도보시간 확인 ${known}건.`);
         if (known < visible.length) notes.push('시간 미확인 매물은 각 목록 뒤에 표시해요.');
       }
-    } else if (sort.value === 'cost' && visible.some(entry => sortValue(entry) === null)) {
-      notes.push('월 총비용 미확인 매물은 각 목록 뒤에 표시해요.');
+    } else if (['cost','deposit'].includes(sort.value) && visible.some(entry => sortValue(entry) === null)) {
+      notes.push((sort.value === 'cost' ? '월 총비용' : '보증금') + ' 미확인 매물은 각 목록 뒤에 표시해요.');
     }
     summary.textContent = notes.join(' ');
   }
@@ -80,6 +96,13 @@ function createListingView({controls,sort,amenities,summary,cards,unknownCards,u
     generation++;
     groups = [[], []];
     searchPlace = null;
+    conditions = null;
+    globalThis.propertyMap?.setRooms([], conditions);
+    showCount = false;
+    if (count) {
+      count.hidden = true;
+      count.textContent = '';
+    }
     cards.replaceChildren();
     unknownCards.replaceChildren();
     unknownTitle.hidden = true;
@@ -94,6 +117,10 @@ function createListingView({controls,sort,amenities,summary,cards,unknownCards,u
   function show(data, createCard) {
     clear();
     const current = generation;
+    conditions = data.conditions;
+    const uncertain = ['partial','unknown-region','unavailable'].includes(data.coverage?.state) ||
+      (data.dataSource === 'snapshot-fallback' && data.count === 0 && !data.coverage);
+    showCount = data.results.length > 0 || data.unverified.length > 0 || !uncertain;
     searchPlace = data.conditions.destinationPlace?.verified && data.conditions.destinationPlace.id
       ? data.conditions.destinationPlace : null;
     groups = [data.results, data.unverified].map((rows, index) => rows.map(room => {

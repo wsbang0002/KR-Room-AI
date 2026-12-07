@@ -4,17 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f1efe5">
+  <meta name="theme-color" content="#f7f8fa">
   <meta name="description" content="검색 문장과 장소 정보가 어떤 기능에 쓰이고, 어디로 전달되는지 안내합니다.">
   <title>개인정보 처리 안내 · KNU Room AI</title>
   <script src="/theme.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/brand.svg">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body class="policy-page">
   <a class="skip-link" href="#content">본문 바로가기</a>
   <header class="site-header">
     <div class="shell masthead">
-      <a class="brand" href="/" aria-label="KNU Room AI 홈"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>KNU Room <b>AI</b></span></a>
+      <a class="brand" href="/" aria-label="KNU Room AI 홈"><img class="identity-symbol" src="/brand.svg" width="36" height="36" alt=""><span>KNU Room <b>AI</b></span></a>
       <nav class="main-nav" aria-label="주요 메뉴">
         <a href="/#search">방 찾기</a><a href="/#results">검색 결과</a><a href="/#guide">이용 안내</a>
       </nav>
@@ -37,7 +38,7 @@
         <ul>
           <li><strong>목적지 찾기.</strong> 등록된 장소만으로 학교나 직장을 확인할 수 없는 경우, 장소 찾기를 실행하면 검색한 기관명이나 주소를 Photon에 보내 OpenStreetMap 장소 후보를 조회합니다.</li>
           <li><strong>이동 경로.</strong> 로그인 후 등록된 장소 간 도보 경로를 요청하면 두 장소의 대표 좌표를 TMAP에 보냅니다. 매물의 도보·자동차 경로 조회에는 매물과 목적지의 좌표를 TMAP에 보냅니다. 매물 카드의 대중교통 링크를 열면 매물과 목적지의 좌표가 카카오맵에 전달됩니다. 출발점은 기기의 현재 위치와 관계없이 선택한 장소나 매물입니다.</li>
-          <li><strong>지도 열기.</strong> 원주시 동네 선택 지도는 사이트에 포함된 행정구역 자료로 표시합니다. 매물의 위치 지도를 열면 브라우저가 표시할 좌표와 지도 범위를 OpenStreetMap으로 보냅니다. 이때 지도 서비스가 브라우저의 IP 주소 등 웹 요청 정보를 받을 수 있습니다.</li>
+          <li><strong>지도 열기.</strong> 원주시 동네 선택 지도는 사이트에 포함된 행정구역 자료로 표시합니다. 검색 결과 지도는 사이트에 포함된 행정경계와 제공된 매물 좌표를 표시합니다. 카드 안에서 별도 OpenStreetMap 상세 지도를 열면 브라우저가 표시할 좌표와 지도 범위를 OpenStreetMap으로 보냅니다. 이때 지도 서비스가 브라우저의 IP 주소 등 웹 요청 정보를 받을 수 있습니다.</li>
           <li><strong>매물 자료.</strong> 서버는 Redis와 기존 Apify Dataset에서 매물의 가격·출처·위치를 읽습니다. 공개 매물과 실시간 수집이 모두 활성이고 선택한 세부 지역의 자료가 0건으로 확인되면, 로그인 전에도 해당 지역을 Apify에 보내 매물을 보충합니다. 이 자동 수집에서 이용자 입력으로 전달되는 값은 확정한 행정구역명뿐이며, 검색 원문과 예산은 전송 대상에서 제외됩니다. 운영자 권한으로 직접 수집하면 선택한 지역, 거래·방 유형 및 예산 조건을 Apify에 보낼 수 있습니다.</li>
         </ul>
       </section>
@@ -45,7 +46,7 @@
         <h2>저장 기간과 삭제</h2>
         <ul>
           <li><strong>로그인.</strong> 입력한 키 또는 임시 비밀번호는 이 사이트의 서버가 확인합니다. 임시 비밀번호 검증값은 Redis에 최대 24시간 보관합니다. 로그인 상태와 권한은 페이지 스크립트가 읽을 수 없는 쿠키로 확인합니다. 쿠키는 최대 1시간 후 만료되며, 임시 비밀번호의 유효기간이 먼저 끝나면 그때 만료됩니다. 공용 기기에서는 검색을 마친 뒤 ‘로그아웃’을 눌러 쿠키를 지우세요.</li>
-          <li><strong>브라우저.</strong> 검색 중인 조건과 확인 질문은 페이지 메모리에서 관리합니다. ‘조건 초기화’로 현재 화면의 검색을 비울 수 있습니다. 직접 선택한 밝은·다크 테마는 브라우저에 저장되며 이 사이트의 저장 데이터를 지우면 삭제됩니다.</li>
+          <li><strong>브라우저.</strong> 검색 중인 조건과 확인 질문은 페이지 메모리에서 관리합니다. ‘조건 초기화’로 현재 화면의 검색을 비울 수 있습니다. 관심 매물과 비교 목록에 담은 공개 매물 요약, 생활비 예상 입력값, 테마는 이 브라우저에 저장합니다. 개인 생활비 입력은 서버로 전송하지 않습니다. 같은 기기의 브라우저에서만 복원되며, 사이트 저장 데이터를 지우면 삭제됩니다. TMAP 경로 시간과 거리는 관심·비교 목록에 영구 저장하지 않습니다.</li>
           <li><strong>서버 캐시.</strong> Upstash Redis에 AI 조건 해석 성공 결과를 최대 10분 보관합니다. 장소 검색 결과는 최대 7일, 확인한 OpenStreetMap 장소는 최대 30일 저장합니다. 저장이 허용된 경우에만 TMAP 도보 경로의 거리·시간 요약을 최대 23시간 보관합니다. 자가용 예상 시간은 조회한 화면에서만 표시합니다.</li>
           <li><strong>이용량 보호.</strong> 기능별 호출 제한, 예산 예약, 중복 방지를 위해 Redis에 카운터와 잠금을 둡니다. 공개 요청은 접속 주소에서 계산한 해시값을 이용해 횟수를 구분할 수 있습니다. 도보 요청의 개인별 횟수 제한은 1분, 일일 집계 키의 만료 시간은 48시간입니다.</li>
           <li><strong>매물 자료.</strong> 수집한 매물은 ID를 기준으로 Redis에 갱신·저장하고, 지역별 보유 건수와 갱신 상태를 집계합니다. 매물에는 자동 만료 기한이 없으며 운영자가 만든 매물 백업에 포함될 수 있습니다. 화면의 검색 조건 초기화는 서버의 캐시·매물·외부 서비스 기록까지 삭제하는 기능을 제공하지 않습니다.</li>

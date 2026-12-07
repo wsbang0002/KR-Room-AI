@@ -20,6 +20,7 @@ let undoTimer;
 let queryBeforeClarification = '';
 let selectedPlace = null;
 let revision = 0;
+let submittedFromButton = false;
 let active = null;
 let placeLookup = null;
 let cardLifetime = new AbortController();
@@ -36,9 +37,36 @@ let lastSearch = null;
 let lastResults = null;
 const listingView = createListingView({
   controls:byId('listingControls'), sort:byId('listingSort'), amenities:byId('listingAmenities'),
-  summary:byId('listingViewStatus'), cards:byId('cards'), unknownCards:byId('unknownCards'), unknownTitle:byId('unknownTitle')
+  summary:byId('listingViewStatus'), count:byId('resultCount'), cards:byId('cards'), unknownCards:byId('unknownCards'), unknownTitle:byId('unknownTitle')
 });
-const mapPicker = setupWonjuMap(byId('wonjuMap'), {onApply:applyMapLocation});
+const regionMap = byId('wonjuMap');
+let mapPicker;
+let loadingPicker = false;
+function loadStyles(href) {
+  if (!document.head.querySelector('link[href="' + href + '"]')) {
+    const sheet = document.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = href;
+    document.head.append(sheet);
+  }
+}
+regionMap.closest('details').addEventListener('toggle', async event => {
+  if (!event.currentTarget.open || mapPicker || loadingPicker) return;
+  loadingPicker = true;
+  regionMap.setAttribute('aria-busy','true');
+  try {
+    loadStyles('/wonju-map.css');
+    await import('/wonju-map.js');
+    regionMap.replaceChildren();
+    mapPicker = window.setupWonjuMap(regionMap, {onApply:applyMapLocation});
+    mapPicker.setLocation(currentConditions()?.location || null);
+  } catch {
+    regionMap.textContent = '동네 지도를 불러오지 못했어요. 검색창에 지역을 입력하거나 지도를 다시 열어 주세요.';
+  } finally {
+    loadingPicker = false;
+    regionMap.removeAttribute('aria-busy');
+  }
+});
 const emptyCollection = createEmptyRegionCollection(byId('emptyCollectionFeedback'));
 const collection = regionCollection(request, refreshCollectionResults, () => login.expire());
 
@@ -69,8 +97,20 @@ async function request(path, body, signal) {
   if (body !== undefined) Object.assign(options, {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
   });
-  const response = await fetch(path, options);
-  const data = await response.json();
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error('네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error('서버 응답을 읽지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
   if (!response.ok) {
     const error = new Error(data.error || '요청을 완료하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
     error.status = response.status;
@@ -190,12 +230,17 @@ async function setupPublicRoute(signal) {
 
 const login = startSearchLogin((value, reason, collectionAllowed) => {
   const signedInChanged = value !== signedIn;
+  const lostCollectionAccess = canCollect && !collectionAllowed;
   signedIn = value;
   canCollect = collectionAllowed;
-  if (!signedInChanged) { updateCollection(); return; }
+  if (!signedInChanged && !lostCollectionAccess) { updateCollection(); return; }
   syncRouteAccess();
   dismissUndo();
-  if (!value) clearSearch();
+  if (!value || lostCollectionAccess) {
+    globalThis.roomWorkspace?.clearPrivate();
+    globalThis.livingCost?.clearPrivate?.();
+    clearSearch();
+  }
   else if (lastResults) {
     clearCards();
     paintListingCards(lastResults);
@@ -235,10 +280,14 @@ function currentConditions() {
 }
 
 function showConditions(conditions) {
-  mapPicker.setLocation(conditions?.location || null);
+  mapPicker?.setLocation(conditions?.location || null);
   const container = byId('conditions');
   const chips = searchConditionChips(conditions || {});
   // Repainting the same criteria after the inventory response must retain keyboard focus.
+  const summary = byId('resultConditions');
+  summary.textContent = chips.map(chip => chip.label).join(' · ');
+  summary.hidden = !chips.length;
+  byId('editConditions').hidden = !chips.length && !document.body.dataset.searchActive;
   const signature = JSON.stringify(chips);
   if (signature === container.dataset.signature) return;
   container.dataset.signature = signature;
@@ -322,6 +371,7 @@ function undoCondition() {
   else if (lastResults) {
     byId('results').dataset.state = saved.resultsState;
     resultStatus.textContent = saved.status;
+    observeResults(lastResults);
     paintListingCards(lastResults);
     if (liveCollection && publicSavedListings) void emptyCollection.consider(lastResults, refreshStoredResults, {explicit:false});
   } else if (restoreInFlight) {
@@ -344,7 +394,9 @@ function displayQuestion(data, base, query, turn, focus=true) {
   queryBeforeClarification = query;
   lastResults = lastSearch = waitingSearch = null;
   clearCards();
-  byId('results').dataset.state = 'ready';
+  observeResults(null);
+  document.body.dataset.searchActive = 'true';
+  byId('results').dataset.state = 'clarify';
   resultStatus.textContent = data.kind === 'destination' ? '목적지를 선택하면 검색을 이어가요.' : '지역을 선택하면 검색을 이어가요.';
   showConditions(currentConditions());
   offerClarification(data);
@@ -407,7 +459,7 @@ function mapFigure(point, caption) {
   const params = new URLSearchParams({bbox:[lng-.012, lat-.009, lng+.012, lat+.009].join(','), layer:'mapnik', marker:[lat,lng].join(',')});
   frame.title = caption;
   frame.loading = 'lazy';
-  frame.referrerPolicy = 'no-referrer';
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
   frame.src = 'https://www.openstreetmap.org/export/embed.html?' + params;
   const label = element('figcaption', '', caption);
   const source = safeLink(point.source, point.sourceUrl, 'listing-link');
@@ -418,7 +470,7 @@ function mapFigure(point, caption) {
 
 function listingMaps(room, destination) {
   const details = element('details', 'listing-detail');
-  details.append(element('summary', '', '위치 지도 보기'));
+  details.append(element('summary', '', '도로 지도 보기'));
   details.addEventListener('toggle', () => {
     if (!details.open || details.querySelector('iframe')) return;
     const maps = element('div', 'listing-maps');
@@ -440,28 +492,83 @@ function dateLabel(value, includeTime=false) {
 
 function listingCard(room, conditions, unknown, onWalkChange) {
   const card = element('article', 'listing-card');
+  card.dataset.roomId = room.id;
+  card.addEventListener('click', event => {
+    if (!event.target.closest('a, button, input, select, textarea, label, form, summary, details')) {
+      globalThis.propertyMap?.selectRoom?.(room);
+    }
+  });
   const destination = conditions.destinationPlace;
-  const roomType = roomTypes[room.roomType] || room.roomType;
-  const top = element('div', 'listing-summary');
-  top.append(element('p', 'listing-place', [room.address || room.dong, roomType, Number.isFinite(room.areaM2) ? `${room.areaM2}㎡` : null].filter(Boolean).join(' · ') || '위치 미확인'));
-  top.append(element('h3', 'listing-title', room.title || '매물 상세'));
-  card.append(top, element('p', 'listing-price', Number.isFinite(room.total) ? `월 ${money(room.total)}` : '월 총액 미확인'));
-  card.append(element('p', 'listing-breakdown', `보증금 ${money(room.deposit)} · 월세 ${money(room.rent)} · 관리비 ${money(room.fee)}`));
+  const costs = element('div', 'listing-costs');
+  const monthly = element('div', 'listing-monthly');
+  const total = listingMonthlyTotal(room);
+  monthly.append(element('span', 'listing-cost-label', '월 총비용'),
+    element('strong', total === null ? 'listing-price is-unknown' : 'listing-price', money(total)));
+  const deposit = element('div', 'listing-deposit');
+  deposit.append(element('span', 'listing-cost-label', '보증금'), element('strong', '', money(room.deposit)));
+  costs.append(monthly, deposit, element('p', 'listing-breakdown', `월세 ${money(room.rent)} + 관리비 ${money(room.fee)}`));
+  card.append(costs);
+
   let mappedDestinationId = destination?.id;
   let maps = validPoint(room) ? listingMaps(room, destination) : null;
-  if (canUseRoutes()) card.append(listingWalk(room, conditions, cardLifetime.signal, place => {
-    if (!maps || place.id === mappedDestinationId) return;
-    mappedDestinationId = place.id;
-    const replacement = listingMaps(room, place);
-    replacement.open = maps.open;
-    maps.replaceWith(replacement);
-    maps = replacement;
-  }, onWalkChange));
-  if (unknown && room.missingConditions?.length) card.append(element('p', 'listing-meta', '검색 당시 미확인 · ' + room.missingConditions.join(', ')));
-  if (room.options?.length) card.append(element('p', 'listing-meta', room.options.join(' · ')));
-  if (maps) card.append(maps);
-  const source = safeLink('원본 매물 확인 ↗', room.url, 'listing-link');
-  if (source) card.append(source);
+  const routesAvailable = canUseRoutes();
+  const travel = element(routesAvailable ? 'details' : 'div', 'listing-route');
+  const travelLabel = element(routesAvailable ? 'summary' : 'p', 'listing-route-summary');
+  const travelValue = element('span', 'listing-route-value');
+  travelLabel.append(element('span', 'listing-route-label', '통학'), travelValue);
+  travel.append(travelLabel);
+  function updateWalking(place, route) {
+    const measured = place?.verified && validPoint(place) && validPoint(room) && measuredRoute(route) &&
+      route.listingId === room.id && route.destinationId === place.id;
+    travelValue.textContent = measured ? `${place.name}까지 도보 예상 ${route.durationMinutes}분` : '도보시간 미확인';
+  }
+  updateWalking(destination, room.walkingRoute);
+  if (routesAvailable) {
+    travel.append(listingWalk(room, conditions, cardLifetime.signal, place => {
+      globalThis.propertyMap?.recordRoute?.(room, place);
+      if (!maps || place.id === mappedDestinationId) return;
+      mappedDestinationId = place.id;
+      const replacement = listingMaps(room, place);
+      replacement.open = maps.open;
+      maps.replaceWith(replacement);
+      maps = replacement;
+    }, (place, route) => {
+      updateWalking(place, route);
+      onWalkChange?.(place, route);
+      globalThis.roomWorkspace?.recordRoute?.(room, place, route);
+    }));
+  }
+  card.append(travel);
+
+  const information = element('div', 'listing-summary');
+  const usableAddress = room.address && room.address !== '주소 미확인' ? room.address : room.dong;
+  const region = room.observedRegion || room.region;
+  const address = region && usableAddress && region.endsWith(usableAddress) ? region : usableAddress;
+  const location = address || [region, '상세 주소 미확인'].filter(Boolean).join(' · ');
+  const roomType = roomTypes[room.roomType] || (room.roomType === '미확인' ? null : room.roomType);
+  const area = Number.isFinite(room.areaM2) && room.areaM2 > 0 ? number.format(room.areaM2) + '㎡' : null;
+  information.append(element('h3', 'listing-title', room.title || '제목 미확인 매물'),
+    element('p', 'listing-place', location),
+    element('p', 'listing-facts', [roomType || '방 유형 미확인', area, maps && room.approximate !== false ? '대략적 위치' : null].filter(Boolean).join(' · ')));
+  if (unknown && room.missingConditions?.length) {
+    information.append(element('p', 'listing-missing', '확인할 조건 · ' + room.missingConditions.join(', ')));
+  }
+  if (Array.isArray(room.options) && room.options.length) {
+    const options = room.options.filter(option => typeof option === 'string' && option.trim());
+    if (options.length) information.append(element('p', 'listing-options', '옵션 · ' + options.join(', ')));
+  }
+  card.append(information);
+
+  const footer = element('div', 'listing-footer');
+  const record = element('details', 'listing-detail listing-record');
+  record.append(element('summary', '', '자료 출처 및 확인일'), element('p', 'listing-meta', searchInfo.listingRecord(room)));
+  footer.append(record);
+  if (maps) footer.append(maps);
+  const source = safeLink('원본 매물 확인 ↗', room.url, 'listing-link listing-source');
+  if (source) footer.append(source);
+  const actions = globalThis.roomWorkspace?.cardActions?.(room);
+  if (actions) footer.append(actions);
+  card.append(footer);
   return card;
 }
 
@@ -515,7 +622,11 @@ async function loadListings(query, turn, conditions, destinationId, allowCollect
     throw error;
   }
   if (turn !== revision) return;
+  if (!data?.conditions || !Array.isArray(data.results) || !Array.isArray(data.unverified)) {
+    throw new Error('매물 응답을 읽지 못했어요. 잠시 후 다시 검색해 주세요.');
+  }
   const c = data.conditions;
+  document.body.dataset.searchActive = 'true';
   lastSearch = {query, conditions, destinationId};
   lastResults = data;
   updateCollection();
@@ -524,6 +635,7 @@ async function loadListings(query, turn, conditions, destinationId, allowCollect
   const mobility = mobilityNote(c);
   resultStatus.textContent = [summary.text, mobility].filter(Boolean).join(' ');
   showConditions(c);
+  observeResults(data);
   paintListingCards(data);
   if (allowCollection && liveCollection && publicSavedListings) {
     void emptyCollection.consider(data, refreshStoredResults);
@@ -532,6 +644,11 @@ async function loadListings(query, turn, conditions, destinationId, allowCollect
     conversation.textContent = '도착할 곳을 주소로 확인해 주세요.';
     if (canUseRoutes()) destinationPicker(c, query, turn);
   }
+  return summary.state;
+}
+
+function observeResults(data) {
+  globalThis.roomWorkspace?.observe(data, {publicInventory:data?.publicInventory === true});
 }
 
 function paintListingCards(data) {
@@ -552,6 +669,8 @@ async function refreshStoredResults(location) {
 }
 
 function startRequest(keepSearch=false) {
+  loadStyles('/listings.css');
+  loadStyles('/workspace-tools.css');
   emptyCollection.clear();
   if (!keepSearch) lastSearch = null;
   lastResults = null;
@@ -559,7 +678,11 @@ function startRequest(keepSearch=false) {
   active?.abort();
   placeLookup?.abort();
   active = new AbortController();
+  submittedFromButton = document.activeElement === byId('submit');
   reset.hidden = false;
+  delete conversation.dataset.tone;
+  byId('results').dataset.state = 'loading';
+  resultStatus.textContent = '검색 조건을 확인하고 있어요.';
   updateCollection();
   showBusy(true);
   return ++revision;
@@ -570,21 +693,27 @@ function finishRequest(turn) {
   active = null;
   updateCollection();
   showBusy(false);
+  if (submittedFromButton && document.activeElement === document.body && !byId('search').hidden) {
+    (byId('results').dataset.state === 'error' ? input : byId('results')).focus({preventScroll:true});
+  }
+  submittedFromButton = false;
 }
 
 function handleFailure(error, turn) {
   if (turn !== revision || error.name === 'AbortError') return;
+  observeResults(null);
   if (error.status === 401 || error.status === 403) {
     inventoryPublic = false;
     if (signedIn) { login.expire(); return; }
     clearCards();
     showIdleStatus();
   } else {
+    document.body.dataset.searchActive = 'true';
+    conversation.dataset.tone = 'error';
     conversation.textContent = error.message || '검색을 마치지 못했어요. 다시 시도해 주세요.';
-    if (byId('results').dataset.state === 'loading') {
-      byId('results').dataset.state = 'error';
-      resultStatus.textContent = '매물 조회를 마치지 못했어요.';
-    }
+    byId('editConditions').hidden = false;
+    byId('results').dataset.state = 'error';
+    resultStatus.textContent = '검색을 완료하지 못했어요. 입력한 조건을 확인하고 다시 검색해 주세요.';
   }
 }
 
@@ -604,16 +733,25 @@ async function submitTurn(query, locationOverride=null) {
   try {
     const data = await request('/api/conditions', {query, ...(locationOverride ? {locationOverride} : {}), ...(previous ? {previous} : {}), ...(wasPending ? {pending} : {}), ...(!fresh && selectedPlace?.id ? {destinationId:selectedPlace.id} : {})}, active.signal);
     if (turn !== revision) return;
-    if (input.value === draftAtSubmit) input.value = '';
+    const clearSubmittedDraft = () => {
+      if (turn === revision && input.value === draftAtSubmit) input.value = '';
+    };
+    const ready = data?.state === 'ready' && data.conditions;
+    const clarify = data?.state === 'clarify' && data.pending?.conditions;
+    if (!ready && !clarify) {
+      throw new Error('검색 조건을 해석하지 못했어요. 동네와 예산을 확인하고 다시 검색해 주세요.');
+    }
     choices.replaceChildren();
     const info = locationOverride && !query ? '' : searchInfo.interpretation(data.interpretation);
     const mobility = mobilityNote(data.conditions || data.pending?.conditions);
-    byId('interpretationNote').textContent = [info,mobility].filter(Boolean).join(' ');
-    if (data.state === 'clarify') {
+    const note = byId('interpretationNote');
+    note.textContent = [info,mobility].filter(Boolean).join(' ');
+    note.dataset.tone = data.interpretation?.mode === 'fallback' ? 'warning' : 'normal';
+    if (clarify) {
+      clearSubmittedDraft();
       displayQuestion(data, previous, originalQuery, turn);
       return;
     }
-    if (data.state !== 'ready' || !data.conditions) throw Error('조건을 확인하지 못했어요. 다시 입력해 주세요.');
     currentQuestion = pending = pendingBase = null;
     queryBeforeClarification = '';
     if (fresh || data.conditions.destination !== previous?.destination) selectedPlace = null;
@@ -621,11 +759,28 @@ async function submitTurn(query, locationOverride=null) {
     showConditions(confirmed);
     conversation.textContent = confirmed.location ? `${confirmed.location} 조건을 적용했어요.` : '검색 조건을 적용했어요.';
     input.placeholder = '예: 관리비 포함 월 45만 원으로 바꿔줘';
-    await loadListings(originalQuery, turn, confirmed, data.destinationId || selectedPlace?.id);
+    const result = await loadListings(originalQuery, turn, confirmed, data.destinationId || selectedPlace?.id);
+    if (result === 'results' || result === 'empty' || currentQuestion) clearSubmittedDraft();
   } catch (error) {
     handleFailure(error, turn);
   } finally { finishRequest(turn); }
 }
+
+for (const preset of document.querySelectorAll('button[data-prefill]')) {
+  preset.addEventListener('click', () => {
+    input.value = preset.dataset.prefill;
+    input.focus({preventScroll:true});
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+}
+byId('editConditions').addEventListener('click', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const focusQuery = () => requestAnimationFrame(() => {
+    if (location.hash === '#search') input.focus({preventScroll:true});
+  });
+  if (location.hash === '#search') focusQuery();
+  else window.addEventListener('hashchange',focusQuery,{once:true});
+});
 
 form.addEventListener('submit', event => { event.preventDefault(); submitTurn(input.value); });
 input.addEventListener('keydown', event => {
@@ -653,11 +808,14 @@ function clearSearch() {
   queryBeforeClarification = '';
   input.value = '';
   input.placeholder = initialPlaceholder;
+  delete document.body.dataset.searchActive;
+  delete conversation.dataset.tone;
   conversation.textContent = '';
   byId('interpretationNote').textContent = '';
   choices.replaceChildren();
   showConditions(null);
   clearCards(true);
+  observeResults(null);
   showIdleStatus();
   showBusy(false);
   reset.hidden = true;
@@ -666,3 +824,90 @@ reset.addEventListener('click', () => {
   clearSearch();
   input.focus();
 });
+
+// Native fragment navigation keeps shared URLs and Back/Forward usable.
+function setupNavigation() {
+  const nav = byId('mainNav');
+  const menu = byId('menuToggle');
+  const links = [...nav.querySelectorAll('a[href^="#"]')];
+  const tools = [...document.querySelectorAll('[data-tool-page]')];
+  const discovery = [...document.querySelectorAll('[data-discovery]')];
+  const media = matchMedia('(max-width: 760px)');
+  const activePage = () => location.hash.slice(1) || 'search';
+  let visibleTool = null;
+
+  function markCurrent(id) {
+    for (const link of links) {
+      if (link.hash === '#' + id) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  function setMenu(expanded) {
+    menu.setAttribute('aria-expanded', String(expanded));
+  }
+  function reflectScroll() {
+    if (visibleTool || activePage() === 'map') return;
+    const guide = byId('guide');
+    const onGuide = guide.getBoundingClientRect().top < Math.min(220, window.innerHeight * .35) ||
+      (window.scrollY > 1 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2);
+    markCurrent(onGuide ? 'guide' : 'search');
+  }
+  function update(moveFocus) {
+    const id = activePage();
+    visibleTool = tools.find(section => section.id === id);
+    setMenu(false);
+    for (const group of discovery) group.hidden = Boolean(visibleTool);
+    for (const section of tools) section.hidden = section !== visibleTool;
+    if (visibleTool) {
+      loadStyles('/workspace-tools.css');
+      globalThis.roomWorkspace?.render('#' + id);
+      if (id === 'calculator') {
+        loadStyles('/living-cost.css');
+        globalThis.livingCost?.init(visibleTool);
+      }
+    }
+    if (id === 'map') {
+      loadStyles('/property-map.css');
+      globalThis.propertyMap?.open();
+    } else globalThis.propertyMap?.close();
+    markCurrent(id === 'results' ? 'search' : id);
+    // On a hidden route the browser initially has no element to scroll to.
+    const target = visibleTool || byId(id);
+    if (target && location.hash && (visibleTool || id === 'map' || moveFocus)) {
+      target.scrollIntoView({block:'start'});
+      if (moveFocus) target.focus({preventScroll:true});
+    }
+  }
+  menu.addEventListener('click', () => {
+    const expanded = menu.getAttribute('aria-expanded') !== 'true';
+    setMenu(expanded);
+    if (expanded) (nav.querySelector('[aria-current]') || links[0]).focus();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+      setMenu(false);
+      menu.focus();
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!menu.contains(event.target) && !nav.contains(event.target)) setMenu(false);
+  });
+  nav.addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (link && link.hash === location.hash) { setMenu(false); byId(activePage())?.focus({preventScroll:true}); }
+  });
+  media.addEventListener('change', () => setMenu(false));
+  window.addEventListener('hashchange', () => update(true));
+  let scheduled = false;
+  window.addEventListener('scroll', () => {
+    if (!scheduled) {
+      scheduled = true;
+      requestAnimationFrame(() => { scheduled = false; reflectScroll(); });
+    }
+  }, {passive:true});
+  update(false);
+}
+globalThis.roomWorkspace?.init();
+if (!byId('compareTray').hidden || byId('toolNotice').textContent) loadStyles('/workspace-tools.css');
+globalThis.propertyMap?.init();
+setupNavigation();

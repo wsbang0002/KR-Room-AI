@@ -1,31 +1,17 @@
 .wm-panel {
-  --wm-bg: #eceee3;
-  --wm-land: #d8dfcb;
-  --wm-land-alt: #cbd8c2;
-  --wm-edge: #7e907c;
-  --wm-selected: #96b776;
-  --wm-mark: #804123;
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(185px, .8fr);
   gap: 18px;
   align-items: start;
   color: var(--ink);
 }
-:root[data-theme="dark"] .wm-panel {
-  --wm-bg: #1b2020;
-  --wm-land: #374240;
-  --wm-land-alt: #404d49;
-  --wm-edge: #81928b;
-  --wm-selected: #808d6c;
-  --wm-mark: #f4c995;
-}
 .wm-map-box { min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--wm-bg); }
 .wm-zoom { display: flex; align-items: center; justify-content: center; padding-top: 8px; gap: 4px; }
 .wm-zoom-button, .wm-campus-button, .wm-apply, .wm-select {
   border: 1px solid var(--field-edge); border-radius: 6px; background-color: var(--surface); color: var(--ink);
-  font: 500 .85rem/1.4 var(--sans); min-height: 40px; padding: 6px 12px;
+  font: 500 .85rem/1.4 var(--sans); min-height: 44px; padding: 6px 12px;
 }
-.wm-zoom-button { min-height: 32px; font-size: .77rem; }
+.wm-zoom-button { min-height: 44px; font-size: .77rem; }
 .wm-zoom-button[aria-pressed=true] { background: var(--soft); border-color: var(--line-strong); font-weight: 700; }
 .wm-map { display: block; width: 100%; height: clamp(225px, 31vw, 340px); }
 .wm-shapes path {
@@ -52,7 +38,7 @@
 .wm-apply:disabled, .wm-apply[aria-disabled=true] { cursor: default; opacity: .56; }
 .wm-feedback, .wm-credit { font-size: .78rem; color: var(--muted); }
 .wm-feedback:empty { display: none; }
-.wm-credit summary { width: fit-content; cursor: pointer; }
+.wm-credit summary { min-height: 44px; align-content: center; width: fit-content; cursor: pointer; }
 .wm-credit p { margin-top: 4px; line-height: 1.65; }
 .wm-credit a { text-underline-offset: 2px; }
 @media(max-width:650px) {

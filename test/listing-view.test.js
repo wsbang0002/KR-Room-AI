@@ -23,15 +23,15 @@ function container() {
   };
 }
 
-function page(rows, pending=[], place=null) {
-  const {createListingView} = vm.runInNewContext(source + '\n;({createListingView})');
+function page(rows, pending=[], place=null, context={}) {
+  const {createListingView} = vm.runInNewContext(source + '\n;({createListingView})', context);
   const sort = new EventTarget(), amenities = new EventTarget();
   const inputs = ['세탁기','에어컨'].map(value => ({value,checked:false}));
-  const cards = container(), unknownCards = container(), controls = {}, summary = {}, unknownTitle = {};
+  const cards = container(), unknownCards = container(), controls = {}, summary = {}, unknownTitle = {}, count = {};
   const callbacks = new Map(), created = [];
   sort.value = 'recommended';
   amenities.querySelectorAll = () => inputs.filter(input => input.checked);
-  const view = createListingView({sort,amenities,cards,unknownCards,controls,summary,unknownTitle});
+  const view = createListingView({sort,amenities,cards,unknownCards,controls,summary,unknownTitle,count});
   const show = (rows, pending=[], place=null) => view.show({
     results:rows, unverified:pending, conditions:{destinationPlace:place}
   }, (room, unknown, notify) => {
@@ -40,7 +40,7 @@ function page(rows, pending=[], place=null) {
     return {id:room.id, unknown};
   });
   show(rows, pending, place);
-  return {sort, controls, summary, unknownTitle, inputs, view, callbacks, cards, created, show,
+  return {sort, controls, summary, unknownTitle, count, inputs, view, callbacks, cards, created, show,
     ids:(unknown=false) => (unknown?unknownCards:cards).children.filter(card=>!card.hidden).map(card=>card.id),
     choose(value) {sort.value=value;sort.dispatchEvent(new Event('change'));},
     filter(...values) {
@@ -51,8 +51,9 @@ function page(rows, pending=[], place=null) {
 }
 
 test('sorts known monthly totals stably inside both groups, then restores the exact recommendation order', () => {
-  const rows = [{id:'unknown',total:null},{id:'a',total:50},{id:'b',total:50},{id:'zero',total:0}];
-  const ui = page(rows,[{id:'old',total:null},{id:'new',total:10}]);
+  const rows = [{id:'unknown',total:1,rent:1,fee:null},{id:'a',total:50,rent:45,fee:5},
+    {id:'b',total:50,rent:49,fee:1},{id:'zero',total:0,rent:0,fee:0}];
+  const ui = page(rows,[{id:'old',total:null},{id:'new',total:10,rent:10,fee:0}]);
   const originalCard = ui.cards.children[1];
   originalCard.expanded = true;
   ui.choose('cost');
@@ -65,6 +66,52 @@ test('sorts known monthly totals stably inside both groups, then restores the ex
   assert.deepEqual(ui.ids(true), ['old','new']);
   assert.equal(ui.cards.children[1].expanded,true);
   assert.equal(ui.created.length,6);
+});
+
+test('deposit sorting keeps zero valid, ties stable and unknown deposits last in each section', () => {
+  const ui = page([{id:'noData',deposit:null},{id:'a',deposit:300},{id:'zero',deposit:0},
+    {id:'string',deposit:''},{id:'b',deposit:300},{id:'bad',deposit:-10}],
+  [{id:'pending',deposit:null},{id:'known',deposit:500}]);
+  ui.choose('deposit');
+  assert.deepEqual(ui.ids(),['zero','a','b','noData','string','bad']);
+  assert.deepEqual(ui.ids(true),['known','pending']);
+  assert.match(ui.summary.textContent,/보증금 미확인/);
+  ui.choose('recommended');
+  assert.deepEqual(ui.ids(),['noData','a','zero','string','b','bad']);
+});
+
+test('map tracks visible cards in their displayed order with the current search destination', () => {
+  const updates = [];
+  const propertyMap = {setRooms(rooms, conditions) {
+    updates.push({ids:Array.from(rooms, room => room.id), destination:conditions?.destinationPlace});
+  }};
+  const rows = [{id:'a',deposit:300,options:['세탁기']},{id:'b',deposit:10}];
+  const ui = page(rows,[{id:'pending',options:['세탁기']}],campus,{propertyMap});
+  assert.deepEqual(updates.at(-1),{ids:['a','b','pending'], destination:campus});
+  ui.choose('deposit');
+  assert.deepEqual(updates.at(-1).ids,['b','a','pending']);
+  ui.filter('세탁기');
+  assert.deepEqual(updates.at(-1).ids,['a','pending']);
+  ui.view.clear(true);
+  assert.deepEqual(updates.at(-1),{ids:[], destination:undefined});
+});
+
+test('result count tracks visible listings and excludes unknown coverage from a claimed zero', () => {
+  const ui = page([{id:'match',options:['세탁기']},{id:'other'}],[{id:'partial',options:['에어컨']}]);
+  assert.equal(ui.count.textContent,'3건 · 조건 확인 필요 1건');
+  assert.equal(ui.count.hidden,false);
+  ui.filter('세탁기');
+  assert.equal(ui.count.textContent,'1건');
+  ui.filter('세탁기','에어컨');
+  assert.equal(ui.count.textContent,'0건');
+  ui.view.clear();
+  assert.equal(ui.count.hidden,true);
+  assert.equal(ui.count.textContent,'');
+  for (const state of ['unavailable','partial','unknown-region','empty']) {
+    ui.view.show({conditions:{}, results:[], unverified:[], coverage:{state}}, () => assert.fail());
+    assert.equal(ui.count.hidden,state !== 'empty');
+    assert.equal(ui.count.textContent,state === 'empty' ? '0건' : '');
+  }
 });
 
 test('all selected amenities must match exact source labels, including unknown and negative records', () => {

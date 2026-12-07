@@ -27,12 +27,12 @@ export function statusData(env=process.env){
   note:'Configured는 환경변수 존재 여부이며 외부 API 호출 성공을 보증하지 않습니다.'
  };
 }
-export default endpoint('GET',req=>{
- if(req.query?.scope==='collection-budget')return readCollectionBudget({req});
- if(req.query?.scope==='coverage')return inventoryOverview(req);
+export default endpoint('GET',(req,res,env)=>{
+ if(req.query?.scope==='collection-budget')return readCollectionBudget({req,env});
+ if(req.query?.scope==='coverage')return inventoryOverview(req,{env});
  if(req.query?.scope==='admin'){
-  admin(req);
-  return {...statusData(),adminAuthenticated:true};
+  admin(req,env);
+  return {...statusData(env),adminAuthenticated:true};
  }
- return statusData();
+ return statusData(env);
 });

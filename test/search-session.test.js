@@ -93,6 +93,14 @@ test('inventories, confirmed searches, conditions, and destinations accept a hom
  assert.equal(generations,1);
  const result=await handleSearch({query,confirmedConditions:conditions.conditions},options);
  assert.deepEqual(result.data.results.map(room=>room.id),['private-sample']);
+ assert.equal(result.data.publicInventory,false);
+ const reader={headers:{cookie:cookieHeader(issueSearchSession(env,Date.now(),Date.now()+60_000).cookie)}};
+ const shared=await handleSearch({query,confirmedConditions:conditions.conditions},
+  {...options,req:reader,env:{...env,PUBLIC_SAVED_LISTINGS:'true'}});
+ assert.equal(shared.data.publicInventory,true);
+ const operator=await handleSearch({query,confirmedConditions:conditions.conditions},
+  {...options,req:{headers:{authorization:'Bearer '+env.ADMIN_API_KEY}},env:{...env,PUBLIC_SAVED_LISTINGS:'true'}});
+ assert.equal(operator.data.publicInventory,false);
  assert.equal((await inventoryOverview(req,options)).regions[0].count,1);
  assert.equal((await searchDestinations({query:'강원대 원주캠퍼스'},options)).destinations[0].id,'knu-wonju');
  assert.equal((await handleWalking({listingId:'private-sample',destinationId:'knu-wonju'},options)).reason,'disabled');
@@ -106,7 +114,7 @@ test('only signed same-origin sessions or admin bearer credentials can start and
  const env={ADMIN_API_KEY:secret(),VERCEL:'1',PUBLIC_SAVED_LISTINGS:'true',DATA_RIGHTS_REVIEWED:'true',
   ENABLE_LIVE_COLLECTION:'true',APIFY_TOKEN:'mock-apify',APIFY_MONTHLY_BUDGET_USD:'10',APIFY_SOFT_STOP_USD:'9',APIFY_MAX_COST_USD:'0.51',
   UPSTASH_REDIS_REST_URL:'https://collection-session.invalid',UPSTASH_REDIS_REST_TOKEN:'mock-redis'};
- for(const [name,value] of Object.entries(env)){
+ for(const [name,value] of Object.entries({...env,VERCEL_ENV:'production'})){
   const before=process.env[name];process.env[name]=value;
   t.after(()=>{if(before===undefined)delete process.env[name];else process.env[name]=before;});
  }
@@ -188,7 +196,7 @@ function presentationSetup(t){
  const key=secret();
  const env={ADMIN_API_KEY:key,VERCEL:'1',PUBLIC_SAVED_LISTINGS:'false',DATA_RIGHTS_REVIEWED:'false',
   UPSTASH_REDIS_REST_URL:'https://pin-test.invalid',UPSTASH_REDIS_REST_TOKEN:'mock-token'};
- for(const [name,value] of Object.entries(env)){
+ for(const [name,value] of Object.entries({...env,VERCEL_ENV:'production'})){
   const previous=process.env[name];
   process.env[name]=value;
   t.after(()=>{if(previous===undefined)delete process.env[name];else process.env[name]=previous;});

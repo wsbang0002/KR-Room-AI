@@ -104,7 +104,7 @@ test('an available diagnosis grants no reservation if a different collection sta
 });
 
 test('the HTTP collection-budget scope authenticates before looking up usage and redacts the stored reservation owner',async t=>{
- for(const [key,value] of Object.entries(env)){
+ for(const [key,value] of Object.entries({...env,VERCEL:'1',VERCEL_ENV:'production'})){
   const previous=process.env[key];process.env[key]=value;
   t.after(()=>{if(previous===undefined)delete process.env[key];else process.env[key]=previous;});
  }

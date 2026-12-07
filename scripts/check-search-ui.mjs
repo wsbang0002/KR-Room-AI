@@ -1,0 +1,245 @@
+// Run with Node 20.19+, a local Chromium, and the optional puppeteer-core@24 package.
+// npm install --no-save --package-lock=false puppeteer-core@24
+// CHROME_PATH=/path/to/chrome node scripts/check-search-ui.mjs
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {extname} from 'node:path';
+import {after, before, test} from 'node:test';
+import {handleConditions} from '../api/conditions.js';
+
+const puppeteer = createRequire(import.meta.url)('puppeteer-core');
+const base = 'https://knu-room.invalid';
+const mime = {'.html':'text/html; charset=utf-8', '.css':'text/css', '.js':'text/javascript',
+  '.svg':'image/svg+xml', '.webp':'image/webp', '.woff2':'font/woff2'};
+const search = '원주시 무실동 원룸, 관리비 포함 월 50만 원 이하';
+let browser;
+
+before(async () => {
+  browser = await puppeteer.launch({
+    ...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {channel:'chrome'}),
+    args:['--no-sandbox', '--disable-dev-shm-usage']
+  });
+});
+after(async () => { await browser?.close(); });
+
+async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults}={}) {
+  const context = await browser.createBrowserContext();
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setViewport({width:390, height:844});
+  const requests = [];
+  const unexpected = [];
+  const pageErrors = [];
+  let access = signedIn ? 'reader' : 'guest';
+  page.on('pageerror', error => pageErrors.push(error.message));
+
+  // Serve the real frontend from the repository, with every HTTP request intercepted
+  // before DNS. Unexpected API paths are failures, including collection and routing.
+  await page.setRequestInterception(true);
+  page.on('request', async req => {
+    const {origin, pathname} = new URL(req.url());
+    if (origin !== base) { unexpected.push(req.url()); return req.abort(); }
+    const send = data => req.respond({status:200, contentType:'application/json', body:JSON.stringify(data)});
+    if (pathname.startsWith('/api/')) {
+      const body = req.postData() ? JSON.parse(req.postData()) : {};
+      requests.push({path:pathname, method:req.method(), body});
+      if (pathname === '/api/status') return send({publicSavedListings:true, privateData:false, liveCollectionEnabled:false});
+      if (pathname === '/api/session' && ['GET','DELETE'].includes(req.method())) {
+        if (req.method() === 'DELETE') access = 'guest';
+        return send({authenticated:access !== 'guest', canCollect:access === 'operator', expiresAt:access === 'guest' ? 0 : Date.now() + 60000});
+      }
+      if (pathname === '/api/conditions') return send(await handleConditions(body, {env:{AI_PROVIDER:'local'}}));
+      if (pathname === '/api/search') {
+        if (failSearchOnce) { failSearchOnce = false; return req.abort('internetdisconnected'); }
+        const results = searchResults?.(access) || [];
+        return send({conditions:body.confirmedConditions,results,unverified:[],publicInventory:access !== 'operator',
+          coverage:{state:results.length ? 'available' : 'empty',count:results.length}});
+      }
+      unexpected.push(pathname);
+      return req.abort();
+    }
+    const asset = pathname === '/' ? '/index.html' : pathname;
+    try {
+      const bytes = await readFile(new URL('../public' + asset, import.meta.url));
+      return req.respond({status:200, contentType:mime[extname(asset)], body:bytes});
+    } catch {
+      unexpected.push(pathname);
+      return req.respond({status:404, body:'Not found'});
+    }
+  });
+  t.after(() => {
+    assert.deepEqual(unexpected, [], 'only expected local fixtures and repository assets are used');
+    assert.deepEqual(pageErrors, [], 'frontend scripts complete without uncaught errors');
+  });
+  await page.goto(base, {waitUntil:'networkidle0'});
+  const draft = () => page.$eval('#query', input => input.value);
+  const type = text => page.$eval('#query', (input, text) => {
+    input.focus(); input.value = text; input.dispatchEvent(new Event('input', {bubbles:true}));
+  }, text);
+  const result = state => page.waitForFunction(expected =>
+    document.querySelector('#results').dataset.state === expected &&
+      document.querySelector('#searchForm').getAttribute('aria-busy') === 'false', {}, state);
+  const calls = path => requests.filter(request => request.path === '/api/' + path);
+  const setAccess = async next => {
+    access = next;
+    const refreshed = page.waitForResponse(response => response.url() === base + '/api/session');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await refreshed;
+  };
+  return {page, draft, type, result, calls, setAccess};
+}
+
+test('examples leave an editable draft; composing Enter, keyCode 229, and Shift+Enter do not submit', async t => {
+  const {page, draft, type, result, calls} = await openHome(t);
+  const buttons = await page.$$('button[data-prefill]');
+  assert.equal(buttons.length, 4);
+  for (const button of buttons) {
+    const text = await button.evaluate(node => node.dataset.prefill);
+    await button.click();
+    assert.equal(await draft(), text);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'query');
+  }
+  await type(search);
+  for (const init of [{isComposing:true}, {keyCode:229}, {shiftKey:true}]) {
+    const accepted = await page.$eval('#query', (input, init) => {
+      const event = new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true, ...init});
+      return input.dispatchEvent(event);
+    }, init);
+    assert.equal(accepted, true, 'IME and multiline events keep their native behavior');
+  }
+  assert.equal(calls('conditions').length, 0);
+  assert.equal(calls('search').length, 0);
+  await page.keyboard.press('Enter');
+  await result('empty');
+  assert.equal(calls('conditions').length, 1);
+  assert.equal(calls('search').length, 1);
+  assert.equal(await draft(), '');
+  await page.click('#editConditions');
+  await page.waitForFunction(() => location.hash === '#search' && document.activeElement.id === 'query');
+});
+
+test('an inventory network failure retains the submitted draft; retry keeps budget through a regional clarification', async t => {
+  const {page, draft, type, result, calls} = await openHome(t, {failSearchOnce:true});
+  await type(search);
+  await page.click('#submit');
+  await result('error');
+  assert.equal(await draft(), search);
+  assert.match(await page.$eval('#conversation', node => node.textContent), /네트워크 연결/);
+  await page.click('#submit');
+  await result('empty');
+  assert.equal(await draft(), '');
+  assert.equal(calls('search').length, 2);
+
+  await type('중앙동으로 바꿔줘');
+  await page.click('#submit');
+  await result('clarify');
+  assert.equal(calls('search').length, 2, 'asking for the city does not issue an inventory request');
+  const previous = calls('conditions').at(-1).body.previous;
+  assert.match(previous.location, /원주시 무실동$/);
+  await type('원주시요');
+  await page.click('#submit');
+  await result('empty');
+  const next = calls('search').at(-1).body.confirmedConditions;
+  assert.match(next.location, /원주시 중앙동$/);
+  assert.equal(next.maxMonthlyTotal, 50);
+  assert.deepEqual(next.roomTypes, ['ONE_ROOM']);
+  assert.match(await page.$eval('#resultConditions', node => node.textContent), /중앙동.*50/);
+
+  await page.click('#resetSearch');
+  await result('ready');
+  assert.equal(await page.$eval('#conditions', node => node.childElementCount), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'query');
+  await type('서울 관악구 투룸');
+  await page.keyboard.press('Enter');
+  await result('empty');
+  assert.equal(Object.hasOwn(calls('conditions').at(-1).body, 'previous'), false);
+});
+
+test('mobile menu, fragment navigation and Back preserve a draft; an existing session can log out', async t => {
+  const {page, draft, type, calls} = await openHome(t, {signedIn:true});
+  const menuOpen = () => page.$eval('#menuToggle', node => node.getAttribute('aria-expanded') === 'true');
+  assert.equal(await page.$eval('#logout-button', button => button.hidden), false);
+  assert.equal(await menuOpen(), false);
+  await type(search);
+  await page.click('#menuToggle');
+  assert.equal(await menuOpen(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await menuOpen(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'menuToggle');
+
+  await page.click('#menuToggle');
+  await page.click('#mainNav a[href="#guide"]');
+  await page.waitForFunction(() => location.hash === '#guide' && document.activeElement.id === 'guide');
+  assert.equal(await menuOpen(), false);
+  await page.click('#menuToggle');
+  await page.click('#mainNav a[href="#favorites"]');
+  await page.waitForSelector('#favorites', {visible:true});
+  assert.equal(await page.$eval('#mainNav a[href="#favorites"]', link => link.getAttribute('aria-current')), 'location');
+  await page.goBack();
+  await page.waitForFunction(() => location.hash === '#guide' && document.activeElement.id === 'guide');
+  assert.equal(await page.$eval('#favorites', section => section.hidden), true);
+  assert.equal(await draft(), search);
+  await page.goForward();
+  await page.waitForSelector('#favorites', {visible:true});
+  await page.goBack();
+  await page.click('#logout-button');
+  await page.waitForSelector('#logout-button', {hidden:true});
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'query');
+  assert.equal(await draft(), '');
+  assert.equal(calls('session').filter(req => req.method === 'DELETE').length, 1);
+  assert.equal(calls('search').length, 0);
+});
+
+test('guest and reader saves survive a private operator result for the same ID and logout', async t => {
+  const shared = {id:'shared',title:'공개 매물',rent:40,fee:5,total:45,deposit:300};
+  const later = {id:'later',title:'공개 열람 매물',rent:35,fee:5,total:40,deposit:200};
+  const privateRoom = {id:'operator-only',title:'내부 매물',rent:72,fee:5,total:77,deposit:900};
+  const {page,type,result,setAccess,calls} = await openHome(t,{searchResults:access => {
+    if (access === 'operator') return [{...shared,title:'내부 자료 변경',rent:86,total:91},privateRoom];
+    return access === 'reader' ? [shared,later] : [shared];
+  }});
+  async function find() {
+    await type(search);
+    await page.click('#submit');
+    await result('results');
+  }
+  const action = (id,name) => page.click(`#cards button[data-ws-id="${id}"][data-ws-action="${name}"]`);
+  const archive = async () => page.evaluate(() => JSON.stringify({...localStorage}));
+  await find();
+  await action('shared','favorite');
+  await action('shared','compare');
+  await setAccess('reader');
+  await page.waitForSelector('#logout-button',{visible:true});
+  await find();
+  await action('later','favorite');
+  await action('later','compare');
+  await action('shared','cost');
+  await page.waitForSelector('#lc-rent',{visible:true});
+  await page.$eval('#lc-rent',input => {
+    input.value = '410000';
+    input.dispatchEvent(new InputEvent('input',{bubbles:true}));
+  });
+  await page.evaluate(() => { location.hash = 'search'; });
+  await page.waitForSelector('#search',{visible:true});
+  await setAccess('operator');
+  await find();
+  await action('operator-only','favorite');
+  await action('shared','cost');
+  await page.waitForSelector('#lc-rent',{visible:true});
+  assert.equal(await page.$eval('#lc-rent',input => input.value),'860,000');
+  assert.doesNotMatch(await archive(),/operator-only|내부|860000/);
+  await page.click('#logout-button');
+  await page.waitForSelector('#logout-button',{hidden:true});
+  assert.equal(await page.$eval('#lc-rent',input => input.value),'410,000');
+  await page.evaluate(() => { location.hash = 'favorites'; });
+  await page.reload({waitUntil:'networkidle0'});
+  const favorites = await page.$$eval('.ws-favorites > li',items => items.map(item => item.textContent));
+  assert.equal(favorites.length,2);
+  assert.ok(favorites.some(text => text.includes('공개 매물') && text.includes('45만 원') && text.includes('현재 조회 미확인')));
+  assert.ok(favorites.some(text => text.includes('공개 열람 매물')));
+  await page.evaluate(() => { location.hash = 'compare'; });
+  await page.waitForSelector('.ws-table',{visible:true});
+  assert.equal(await page.$$eval('.ws-col-title',titles => titles.length),2);
+  assert.equal(calls('search').length,3);
+});

@@ -40,4 +40,4 @@
 
 배포 설정의 월 예산은 $10.00, 수집 중단 설정은 $9.00입니다. 앱은 실행 전에 확인한 계정 한도의 90%와 두 설정값 중 가장 작은 금액을 적용합니다. 계정 한도 $5에는 최대 $4.50이 적용됩니다. 계정 한도·월 예산은 사용 가능한 프로모션 크레딧이나 그 만료 시점을 나타내지 않습니다. 계정 한도 검사는 읽기 요청만 사용합니다. [Apify 계정 한도 조회](https://docs.apify.com/api/v2/users-me-limits-get)
 
-신규 Actor는 `scrapeMode=detail`로 상세 매물을 최대 20건 요청합니다. 1회 비용의 기본값과 상한은 $0.51입니다. 신규 수집은 로그인한 이용자의 요청에서 월 예산과 동시 실행 잠금을 확인합니다. Apify의 일일 비용·횟수 제한은 적용하지 않습니다. [Dabang Scraper](https://apify.com/sian.agency/dabang-property-scraper) · [Actor 실행 API](https://docs.apify.com/api/v2/act-runs-post)
+신규 Actor는 `scrapeMode=detail`로 상세 매물을 최대 20건 요청합니다. 1회 비용의 기본값과 상한은 $0.51입니다. 공개 매물과 실시간 수집이 활성인 배포에서는 시·군·구/읍·면·동 재고가 명확하게 0건일 때 로그인 전에도 표준 지역 수집을 한 번 요청할 수 있습니다. Apify에 보내는 이용자 입력은 지역명으로 제한합니다. 검색 조건에 맞는 매물만 0건이면 실행하지 않습니다. 운영자 수동 수집과 같은 월 예산·동시 실행 잠금을 적용합니다. Apify의 일일 비용·횟수 제한은 적용하지 않습니다. [Dabang Scraper](https://apify.com/sian.agency/dabang-property-scraper) · [Actor 실행 API](https://docs.apify.com/api/v2/act-runs-post)

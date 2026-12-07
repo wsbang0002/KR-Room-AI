@@ -38,7 +38,7 @@ function action(panel, label) {
   return selected.click();
 }
 
-function makeCard({room = listing, conditions = {}, respond, globals = {}} = {}) {
+function makeCard({room = listing, conditions = {}, respond, globals = {}, onWalkChange} = {}) {
   const requests = [];
   const destinations = [];
   const context = vm.createContext({
@@ -64,7 +64,7 @@ function makeCard({room = listing, conditions = {}, respond, globals = {}} = {})
     return Object.assign(element('form','picker'), {querySelector:()=>({focus() {}})});
   };
   const lifetime = new AbortController();
-  const panel = context.listingWalk(room, conditions, lifetime.signal, place => destinations.push(place.id));
+  const panel = context.listingWalk(room, conditions, lifetime.signal, place => destinations.push(place.id), onWalkChange);
   return {panel,requests,destinations,selectPlace:place => destinationSelection(place),dispose:()=>lifetime.abort()};
 }
 
@@ -223,4 +223,19 @@ test('invalid walking and car route responses cannot replace the external transi
     checkTransitLink(panel,listing,campus);
     assert.deepEqual(requests.map(({body})=>body.mode),['car']);
   }
+});
+
+
+test('publishes only current walking measurements and invalidates them when the card destination changes', async () => {
+  const changes = [];
+  const {panel,selectPlace} = makeCard({
+    conditions:{destinationPlace:campus},
+    respond:(_,body)=>result(body.mode || 'walking',12,body.destinationId),
+    onWalkChange:(place,route)=>changes.push([place.id,route?.durationMinutes ?? null])
+  });
+  await action(panel,/자동차 시간 확인/);
+  await action(panel,/도보 시간 확인/);
+  action(panel,/다른 목적지 찾기/);
+  selectPlace(station);
+  assert.deepEqual(changes,[[campus.id,12],[station.id,null]]);
 });

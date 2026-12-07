@@ -1,4 +1,4 @@
-import {buildConfirmedConditions,conditionFields,destinationTurn,mentionedDestination,needsWalkingDestination,searchTurn} from '../lib/search-turn.js';
+import {buildConfirmedConditions,conditionFields,destinationTurn,mentionedDestination,missingRegionTurn,needsWalkingDestination,searchTurn} from '../lib/search-turn.js';
 import {jobInventory,loadRegionInventory,publicListing,regionalSummary} from '../lib/inventory.js';
 import {buildConditions} from '../lib/conditions.js';
 import {analyzeSearch} from '../lib/gemini.js';
@@ -83,6 +83,7 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
  if(hasConfirmed&&body.edits!=null){
   throw new HttpError(400,'확정한 검색 조건을 확인해 주세요.');
  }
+ if(hasConfirmed&&confirmed?.location===null)return clarification(missingRegionTurn(confirmed),{status:'missing',candidates:[]});
  const fromTurn=hasConfirmed?buildConfirmedConditions(confirmed):null;
  const options={req,env,fetcher,store};
  const build=ai=>{
@@ -91,7 +92,8 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
  };
  let conditions=build(null);
  const name=hasConfirmed?confirmed.destination:body.edits?.destination||mentionedDestination(text);
- const selection=await searchDestination(body.destinationId,name,options);
+ const destinationId=hasConfirmed&&confirmed.destination===null?null:body.destinationId;
+ const selection=await searchDestination(destinationId,name,options);
  const place=selection.destination;
  // Resolve required inputs before AI reservations, inventory reads or route work.
  if(!hasConfirmed&&!body.edits?.location&&!place){

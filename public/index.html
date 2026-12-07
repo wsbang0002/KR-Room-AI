@@ -14,6 +14,11 @@
   <script src="/search-login.js" defer></script>
   <script src="/listing-walk.js" defer></script>
   <script src="/collect-region.js" defer></script>
+  <link rel="stylesheet" href="/wonju-map.css">
+  <script src="/wonju-map.js" defer></script>
+  <script src="/listing-view.js" defer></script>
+  <script src="/empty-region-collection.js" defer></script>
+  <script src="/condition-chips.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -42,7 +47,7 @@
   </header>
   <dialog class="login-dialog" id="login-dialog" aria-labelledby="login-title" aria-describedby="login-description">
     <h2 id="login-title">로그인</h2>
-    <p id="login-description">발표 PIN으로 로그인하면 저장된 매물을 검색하고 목적지까지의 이동시간을 확인할 수 있어요.</p>
+    <p id="login-description">발표 PIN으로 로그인하면 매물에서 목적지까지의 이동시간을 조회할 수 있어요.</p>
     <form id="login-form" method="dialog">
       <label for="login-key">발표 PIN 또는 로그인 키</label>
       <input id="login-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="4자리 PIN 또는 기존 로그인 키" maxlength="512" required autofocus aria-describedby="login-error">
@@ -66,6 +71,7 @@
       <section id="search" class="composer" tabindex="-1" aria-labelledby="queryLabel">
         <div class="composer-head">
           <h2><label for="query" id="queryLabel">어떤 방을 찾으세요?</label></h2>
+          <button class="reset" id="resetSearch" type="button" hidden>조건 초기화</button>
         </div>
         <form id="searchForm">
           <div class="query-box">
@@ -75,13 +81,15 @@
           </div>
           <p id="queryHelp" class="sr-only">조건을 입력하고 검색하세요. 다음 입력에서 바꾸고 싶은 조건만 말할 수 있습니다.</p>
         </form>
-        <div class="examples" aria-label="검색 예시">
-          <span class="example-label">이렇게 찾아보세요</span>
-          <button type="button" data-query="원주시 무실동에서 관리비 포함 월 50만 원 이하인 원룸 찾아줘">무실동 월 50만 원 이하</button>
-          <button type="button" data-query="강원대 원주캠퍼스까지 걸어서 15분 이내인 원룸 찾아줘">캠퍼스 도보 15분</button>
-        </div>
-          <button class="reset" id="resetSearch" type="button" hidden>조건 초기화</button>
+        <details class="region-map">
+          <summary>지도에서 동네 찾기</summary>
+          <div id="wonjuMap"></div>
+        </details>
         <div id="conditions" class="condition-list" aria-label="적용한 검색 조건"></div>
+        <div class="condition-undo" id="conditionUndo" hidden>
+          <span id="undoMessage" role="status"></span>
+          <button id="undoCondition" type="button">실행 취소</button>
+        </div>
         <p id="conversation" class="conversation" role="status" aria-live="polite"></p>
         <p id="interpretationNote" class="interpretation-note"></p>
         <div id="regionChoices" class="choice-list"></div>
@@ -109,6 +117,7 @@
         <div class="result-state">
           <span class="result-symbol" aria-hidden="true"><i></i></span>
           <p id="status" role="status" aria-live="polite">원하는 조건을 입력하면 여기에서 매물을 비교할 수 있어요.</p>
+          <p id="emptyCollectionFeedback" role="status" aria-live="polite" hidden></p>
         </div>
         <div id="collectionPanel" class="collection-panel" hidden>
           <div class="collection-actions">
@@ -117,6 +126,29 @@
             <button type="button" class="choice-button" id="stopCollection" hidden>상태 조회 중단</button>
           </div>
           <p id="collectionFeedback" class="muted" role="status"></p>
+        </div>
+        <div id="listingControls" class="listing-controls" hidden>
+          <div class="listing-tools">
+            <label for="listingSort">정렬
+              <select id="listingSort">
+                <option value="recommended">추천순</option>
+                <option value="cost">월세 + 관리비 낮은 순</option>
+                <option value="walk">도보시간 짧은 순</option>
+              </select>
+            </label>
+            <details id="listingAmenities" class="amenity-picker">
+              <summary>옵션 필터</summary>
+              <fieldset><legend class="sr-only">모두 갖춘 매물 보기</legend>
+                <label><input type="checkbox" value="세탁기"> 세탁기</label>
+                <label><input type="checkbox" value="에어컨"> 에어컨</label>
+                <label><input type="checkbox" value="냉장고"> 냉장고</label>
+                <label><input type="checkbox" value="엘리베이터"> 엘리베이터</label>
+                <label><input type="checkbox" value="주차"> 주차</label>
+                <label><input type="checkbox" value="반려동물"> 반려동물</label>
+              </fieldset>
+            </details>
+          </div>
+          <p id="listingViewStatus" role="status" aria-live="polite"></p>
         </div>
         <div id="cards" class="listings"></div>
         <h3 id="unknownTitle" class="unknown-title" hidden>조건 확인이 필요한 매물</h3>
@@ -127,8 +159,12 @@
         <h2 id="guideTitle">이용 안내</h2>
         <div class="guide-items">
           <details>
+            <summary>처음 검색하는 지역의 매물도 볼 수 있나요?</summary>
+            <p>로그인 없이 검색할 수 있어요. 선택한 지역에 저장된 매물이 없으면 새로 수집해 저장하고, 이후에는 저장된 매물을 먼저 보여 줘요. 해당 지역에 매물이 있지만 예산이나 옵션이 맞지 않으면 조건을 바꿔 보세요.</p>
+          </details>
+          <details>
             <summary>검색하던 조건은 어떻게 바꾸나요?</summary>
-            <p>“지역만 단계동으로 바꿔줘”처럼 바꿀 내용만 이어서 입력하세요. 같은 이름의 동이 여러 곳이면 시·군·구를 한 번 더 확인해요. ‘조건 초기화’를 누르면 새로 시작할 수 있어요.</p>
+            <p>“지역만 단계동으로 바꿔줘”처럼 바꿀 내용만 이어서 입력하세요. 같은 이름의 동이 여러 곳이면 시·군·구를 한 번 더 확인해요. 조건 옆의 ×를 누르면 하나씩 지울 수 있어요. 지도에서 다른 동네를 선택해도 설정한 예산과 방 유형은 유지돼요.</p>
           </details>
           <details>
             <summary>월 총비용과 통학 시간은 어떻게 계산하나요?</summary>

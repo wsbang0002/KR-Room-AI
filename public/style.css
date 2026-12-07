@@ -134,11 +134,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
 :root[data-theme="dark"] .search-action:hover { filter: brightness(1.04); }
 .arrow { font-family: Arial, sans-serif; font-size: 1.4rem; font-weight: 400; line-height: 1; transition: transform .15s; }
 .search-action:hover .arrow { transform: translateX(2px); }
-.examples, .condition-list, .choice-list { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-.examples { margin-top: 15px; }
-.example-label { margin-right: 4px; color: var(--muted); font-size: .77rem; }
-.examples button { padding: 5px 11px; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 20px; font-size: .77rem; }
-.examples button:hover { color: var(--ink); border-color: var(--line-strong); background: var(--wash); }
+.condition-list, .choice-list { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .condition-list:not(:empty), .conversation:not(:empty) { margin-top: 16px; }
 .condition-chip, .choice-button { border-radius: 6px; font-size: .84rem; }
 .condition-chip { padding: 4px 10px; background: var(--chip); color: var(--ink); }
@@ -243,9 +239,6 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   .query-glass { display: none; }
   textarea { grid-column: 1 / -1; height: 59px; padding: 4px 3px; font-size: 1rem; resize: none; }
   .search-action { grid-column: 2; gap: 16px; min-height: 40px; padding-inline: 14px; font-size: .88rem; }
-  .examples { gap: 6px; margin-top: 12px; }
-  .example-label { width: 100%; margin-bottom: 1px; }
-  .examples button { padding: 6px 9px; font-size: .75rem; }
   .results { padding-block: 27px 34px; }
   .section-heading { margin-bottom: 10px; }
   .result-state { padding: 13px; min-height: 76px; gap: 10px; }
@@ -328,3 +321,29 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   .policy-nav { justify-content: flex-start; gap: 18px; }
   .policy-nav a { min-height: 44px; }
 }
+
+.condition-list .condition-chip {
+  display: inline-flex; align-items: center; gap: .55em; min-height: 38px;
+  border: 1px solid transparent; cursor: pointer; font: inherit; font-size: .84rem;
+}
+.condition-chip:hover { border-color: var(--line-strong); }
+.chip-remove { color: var(--muted); font-size: 1.12em; line-height: 1; }
+.condition-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: .84rem; }
+.condition-undo button { min-height: 40px; background: transparent; color: var(--link); border: 0; padding: 4px; text-decoration: underline; text-underline-offset: 3px; }
+.listing-controls { margin-top: 18px; }
+.listing-tools { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 20px; color: var(--ink); font-size: .88rem; }
+.listing-tools > label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.listing-tools select { min-height: 42px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--field-edge); background: var(--surface); color: var(--ink); font: inherit; }
+.amenity-picker { max-width: 100%; }
+.amenity-picker summary { padding-block: 10px; color: var(--link); font-weight: 600; }
+.amenity-picker fieldset { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 2px 0 6px; min-width: 0; }
+.amenity-picker label { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 7px; cursor: pointer; }
+.amenity-picker label:has(input:checked) { background: var(--chip); border-color: var(--link); }
+.amenity-picker input { accent-color: var(--action); }
+#listingViewStatus:not(:empty) { margin-top: 8px; color: var(--muted); font-size: .86rem; }
+@media (max-width: 560px) {
+  .condition-list .condition-chip, .amenity-picker label { min-height: 44px; }
+}
+.region-map { margin-top: 10px; }
+.region-map > summary { width: fit-content; padding: 9px 2px; min-height: 40px; font-size: .88rem; font-weight: 640; color: var(--link); }
+.result-state:has(#emptyCollectionFeedback:not([hidden])) #status { display: none; }

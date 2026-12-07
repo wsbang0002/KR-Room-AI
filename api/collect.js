@@ -3,7 +3,12 @@ import {buildConditions} from '../lib/conditions.js';
 import {buildConfirmedConditions} from '../lib/search-turn.js';
 import {startCollection} from '../lib/collection.js';
 import {syncInventory} from '../lib/inventory-sync.js';
+import {ensureEmptyRegion} from '../lib/public-region.js';
 export default endpoint('POST',async req=>{
+ if(req.body?.action==='ensure-region'){
+  const data=await ensureEmptyRegion(req.body,{req});
+  return {status:data.state==='pending'?202:200,data};
+ }
  requireCollector(req);
  if(req.body&&Object.hasOwn(req.body,'action')){
   if(req.body.action!=='sync-existing')throw new HttpError(400,'지원하지 않는 매물 작업입니다.');

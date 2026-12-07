@@ -10,7 +10,7 @@ const initial=()=>searchTurn({query:'원주시 무실동 원룸, 관리비 포�
 test('a bare ambiguous neighborhood asks before changing results, then accepts a typed city and retains every other filter',()=>{
  const previous=initial();
  const first=searchTurn({query:'중앙동으로 바꿔줘',previous});
- assert.equal(first.state,'clarify');assert.ok(!first.conditions);
+ assert.equal(first.state,'clarify');assert.deepEqual(first.conditions,{...previous,location:null});
  assert.equal(first.candidates[0],wonju+' 중앙동');
  assert.equal(first.candidates.length,31);
  const next=searchTurn({query:'원주시요',previous,pending:first.pending});

@@ -15,6 +15,9 @@ const signInPrompt = '오른쪽 위의 로그인 버튼을 눌러 조건에 맞�
 let confirmed = null;
 let pending = null;
 let pendingBase = null;
+let currentQuestion = null;
+let undoState = null;
+let undoTimer;
 let queryBeforeClarification = '';
 let selectedPlace = null;
 let revision = 0;
@@ -32,6 +35,12 @@ let publicSavedListings = false;
 let liveCollection = false;
 let lastSearch = null;
 let lastResults = null;
+const listingView = createListingView({
+  controls:byId('listingControls'), sort:byId('listingSort'), amenities:byId('listingAmenities'),
+  summary:byId('listingViewStatus'), cards:byId('cards'), unknownCards:byId('unknownCards'), unknownTitle:byId('unknownTitle')
+});
+const mapPicker = setupWonjuMap(byId('wonjuMap'), {onApply:applyMapLocation});
+const emptyCollection = createEmptyRegionCollection(byId('emptyCollectionFeedback'));
 const collection = regionCollection(request, refreshCollectionResults, () => login.expire());
 
 function updateCollection() {
@@ -66,17 +75,16 @@ async function request(path, body, signal) {
   if (!response.ok) {
     const error = new Error(data.error || '요청을 완료하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
     error.status = response.status;
+    error.data = data;
     throw error;
   }
   return data;
 }
 
-function clearCards() {
+function clearCards(resetPreferences=false) {
   cardLifetime.abort();
   cardLifetime = new AbortController();
-  byId('cards').replaceChildren();
-  byId('unknownCards').replaceChildren();
-  byId('unknownTitle').hidden = true;
+  listingView.clear(resetPreferences);
 }
 
 function canSearch() {
@@ -187,6 +195,7 @@ const login = startSearchLogin((value, reason, collectionAllowed) => {
   canCollect = collectionAllowed;
   if (!signedInChanged) { updateCollection(); return; }
   syncRouteAccess();
+  dismissUndo();
   if (!value) clearSearch();
   else if (lastResults) {
     clearCards();
@@ -222,20 +231,129 @@ function money(value) {
   return Number.isFinite(value) ? number.format(value) + '만 원' : '미확인';
 }
 
-function showConditions(c) {
-  const items = [c.location, c.destination ? '목적지 ' + c.destination : null];
-  for (const [key, label] of [['maxDeposit','보증금'], ['maxRent','월세'], ['maxMonthlyTotal','관리비 포함 월']]) {
-    if (Number.isFinite(c[key])) items.push(`${label} ${money(c[key])} 이하`);
+function currentConditions() {
+  return currentQuestion?.conditions || confirmed;
+}
+
+function showConditions(conditions) {
+  mapPicker.setLocation(conditions?.location || null);
+  const container = byId('conditions');
+  const chips = searchConditionChips(conditions || {});
+  // Repainting the same criteria after the inventory response must retain keyboard focus.
+  const signature = JSON.stringify(chips);
+  if (signature === container.dataset.signature) return;
+  container.dataset.signature = signature;
+  container.replaceChildren(...chips.map(chip => {
+    const node = button(chip.label, 'condition-chip', () => removeCondition(chip));
+    node.setAttribute('aria-label', chip.label + ' 조건 삭제');
+    const cross = element('span', 'chip-remove', '×');
+    cross.setAttribute('aria-hidden', 'true');
+    node.append(cross);
+    return node;
+  }));
+}
+
+function dismissUndo() {
+  clearTimeout(undoTimer);
+  undoState = null;
+  byId('conditionUndo').hidden = true;
+}
+
+function removeCondition(chip) {
+  const conditions = currentConditions();
+  if (!conditions) return;
+  const next = withoutSearchCondition(conditions, chip.field, chip.value);
+  undoState = {
+    confirmed, pendingBase, currentQuestion, selectedPlace, queryBeforeClarification,
+    lastSearch, lastResults, waitingSearch, text:conversation.textContent,
+    note:byId('interpretationNote').textContent, placeholder:input.placeholder,
+    status:resultStatus.textContent, resultsState:byId('results').dataset.state, label:chip.label
+  };
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => {
+    if (!byId('conditionUndo').contains(document.activeElement)) dismissUndo();
+  }, 15000);
+  byId('undoMessage').textContent = chip.label + ' 조건을 지웠어요.';
+  byId('conditionUndo').hidden = false;
+  if (chip.field === 'destination') selectedPlace = null;
+  const previousQuestion = currentQuestion;
+  const turn = startRequest();
+  confirmed = next;
+  currentQuestion = pending = pendingBase = waitingSearch = null;
+  queryBeforeClarification = '';
+  byId('interpretationNote').textContent = '';
+  choices.replaceChildren();
+  showConditions(next);
+  byId('undoCondition').focus({preventScroll:true});
+  if (!next.location) {
+    const regionQuestion = previousQuestion?.kind === 'region' ? previousQuestion : null;
+    const query = regionQuestion?.pending.query || '지역 선택';
+    const question = {...(regionQuestion || {
+      state:'clarify',kind:'region',candidates:[],question:'어느 지역에서 찾을까요? 동네를 입력하거나 지도에서 선택해 주세요.'
+    }),conditions:next,pending:{...regionQuestion?.pending,query,conditions:next}};
+    displayQuestion(question, next, query, turn, false);
+    finishRequest(turn);
+    return;
   }
-  if (Number.isFinite(c.maxCommuteMinutes)) items.push(`${modes[c.transportMode] || '이동'} ${c.maxCommuteMinutes}분 이내`);
-  else if (c.transportMode && c.transportMode !== 'walk') items.push(modes[c.transportMode]);
-  items.push(...(c.roomTypes || []).map(key => roomTypes[key] || key));
-  items.push(...(c.requiredOptions || []).map(option => option + ' 필수'));
-  items.push(...(c.preferredOptions || []).filter(option => !c.requiredOptions?.includes(option)).map(option => option + ' 선호'));
-  if (Number.isFinite(c.weights?.cost) && Math.abs(c.weights.cost - .5) > .001) {
-    items.push(`비용 ${Math.round(c.weights.cost * 100)}% · 이동 ${Math.round(c.weights.commute * 100)}%`);
+  conversation.textContent = '남은 조건으로 검색했어요.';
+  loadListings(next.location, turn, next, selectedPlace?.id).catch(error => handleFailure(error,turn)).finally(() => finishRequest(turn));
+}
+
+function undoCondition() {
+  if (!undoState) return;
+  const saved = undoState;
+  dismissUndo();
+  const turn = startRequest();
+  confirmed = saved.confirmed;
+  selectedPlace = saved.selectedPlace;
+  waitingSearch = saved.waitingSearch;
+  currentQuestion = saved.currentQuestion;
+  pending = currentQuestion?.pending || null;
+  pendingBase = saved.pendingBase;
+  queryBeforeClarification = saved.queryBeforeClarification;
+  lastSearch = saved.lastSearch;
+  lastResults = saved.lastResults;
+  choices.replaceChildren();
+  showConditions(currentConditions());
+  byId('interpretationNote').textContent = saved.note;
+  input.placeholder = saved.placeholder;
+  conversation.textContent = saved.text;
+  const restoreInFlight = !currentQuestion && !lastResults && confirmed?.location && !waitingSearch;
+  if (saved.currentQuestion) displayQuestion(saved.currentQuestion, pendingBase, queryBeforeClarification, turn, false);
+  else if (lastResults) {
+    byId('results').dataset.state = saved.resultsState;
+    resultStatus.textContent = saved.status;
+    paintListingCards(lastResults);
+    if (liveCollection && publicSavedListings) void emptyCollection.consider(lastResults, refreshStoredResults, {explicit:false});
+  } else if (restoreInFlight) {
+    loadListings(confirmed.location, turn, confirmed, selectedPlace?.id).catch(error => handleFailure(error,turn)).finally(() => finishRequest(turn));
   }
-  byId('conditions').replaceChildren(...items.filter(Boolean).map(label => element('span', 'condition-chip', label)));
+  if (!restoreInFlight) finishRequest(turn);
+  const restored = Array.from(byId('conditions').children).find(node => node.getAttribute('aria-label') === saved.label + ' 조건 삭제');
+  (restored || input).focus({preventScroll:true});
+}
+byId('undoCondition').addEventListener('click', undoCondition);
+
+function applyMapLocation(location) {
+  return submitTurn(input.value.trim(), location);
+}
+
+function displayQuestion(data, base, query, turn, focus=true) {
+  currentQuestion = data;
+  pending = data.pending;
+  pendingBase = base;
+  queryBeforeClarification = query;
+  lastResults = lastSearch = waitingSearch = null;
+  clearCards();
+  byId('results').dataset.state = 'ready';
+  resultStatus.textContent = data.kind === 'destination' ? '목적지를 선택하면 검색을 이어가요.' : '지역을 선택하면 검색을 이어가요.';
+  showConditions(currentConditions());
+  offerClarification(data);
+  if (data.kind === 'destination' && data.lookupQuery && !data.candidates?.length) {
+    if (canUseRoutes()) destinationPicker(data.pending.conditions, query, turn, data.lookupQuery);
+    else waitingSearch = {query, lookupQuery:data.lookupQuery};
+  }
+  if (focus) input.focus({preventScroll:true});
 }
 
 function offerClarification(response) {
@@ -321,7 +439,7 @@ function dateLabel(value, includeTime=false) {
   return date.toLocaleString('ko-KR', options);
 }
 
-function listingCard(room, conditions, unknown) {
+function listingCard(room, conditions, unknown, onWalkChange) {
   const card = element('article', 'listing-card');
   const destination = conditions.destinationPlace;
   const roomType = roomTypes[room.roomType] || room.roomType;
@@ -339,7 +457,7 @@ function listingCard(room, conditions, unknown) {
     replacement.open = maps.open;
     maps.replaceWith(replacement);
     maps = replacement;
-  }));
+  }, onWalkChange));
   else card.append(element('p','listing-meta','로그인하면 이동시간을 확인할 수 있어요.'));
   if (unknown && room.missingConditions?.length) card.append(element('p', 'listing-meta', '검색 당시 미확인 · ' + room.missingConditions.join(', ')));
   if (room.options?.length) card.append(element('p', 'listing-meta', room.options.join(' · ')));
@@ -357,12 +475,12 @@ function destinationPicker(c, query, turn, lookupQuery) {
     initialName:lookupQuery || c.destination || '', signal:placeLookup.signal,
     onError:error => { if (error.status === 401) handleFailure(error, turn); },
     onSelect:place => {
+      dismissUndo();
       const next = startRequest();
       selectedPlace = place;
       const draft = pending?.conditions || confirmed;
       confirmed = {...draft, destination:place.name};
-      pending = null;
-      pendingBase = null;
+      currentQuestion = pending = pendingBase = null;
       queryBeforeClarification = '';
       choices.replaceChildren();
       showConditions(confirmed);
@@ -374,7 +492,7 @@ function destinationPicker(c, query, turn, lookupQuery) {
   if (lookupQuery) picker.requestSubmit();
 }
 
-async function loadListings(query, turn, conditions, destinationId) {
+async function loadListings(query, turn, conditions, destinationId, allowCollection=true) {
   clearCards();
   await initialStatus;
   if (turn !== revision) return;
@@ -388,7 +506,16 @@ async function loadListings(query, turn, conditions, destinationId) {
   waitingSearch = null;
   byId('results').dataset.state = 'loading';
   resultStatus.textContent = '조건에 맞는 매물을 찾고 있어요.';
-  const data = await request('/api/search', {query, confirmedConditions:conditions, ...(destinationId ? {destinationId} : {})}, active.signal);
+  let data;
+  try {
+    data = await request('/api/search', {query, confirmedConditions:conditions, ...(destinationId ? {destinationId} : {})}, active.signal);
+  } catch (error) {
+    if (turn === revision && error.status === 422 && error.data?.state === 'clarify') {
+      displayQuestion(error.data, conditions, query, turn, !undoState);
+      return;
+    }
+    throw error;
+  }
   if (turn !== revision) return;
   const c = data.conditions;
   lastSearch = {query, conditions, destinationId};
@@ -400,6 +527,9 @@ async function loadListings(query, turn, conditions, destinationId) {
   resultStatus.textContent = [summary.text, mobility].filter(Boolean).join(' ');
   showConditions(c);
   paintListingCards(data);
+  if (allowCollection && liveCollection && publicSavedListings) {
+    void emptyCollection.consider(data, refreshStoredResults);
+  }
   if (['ambiguous','unresolved'].includes(c.destinationStatus) || ['destination-ambiguous','destination-unverified'].includes(data.walking?.status)) {
     conversation.textContent = '도착할 곳을 주소로 확인해 주세요.';
     if (canUseRoutes()) destinationPicker(c, query, turn);
@@ -407,22 +537,27 @@ async function loadListings(query, turn, conditions, destinationId) {
 }
 
 function paintListingCards(data) {
-  byId('cards').replaceChildren(...data.results.map(room => listingCard(room, data.conditions, false)));
-  byId('unknownCards').replaceChildren(...data.unverified.map(room => listingCard(room, data.conditions, true)));
-  byId('unknownTitle').hidden = !data.unverified.length;
+  listingView.show(data, (room, unknown, onWalkChange) => listingCard(room, data.conditions, unknown, onWalkChange));
 }
 
-async function refreshCollectionResults(location) {
-  if (!canCollect || !location || lastSearch?.conditions.location !== location || pending || active) return;
+function refreshCollectionResults(location) {
+  if (canCollect) return refreshStoredResults(location);
+}
+
+async function refreshStoredResults(location) {
+  if (!location || lastSearch?.conditions.location !== location || pending) return;
   const {query,conditions,destinationId} = lastSearch;
   const turn = startRequest(true);
-  try { await loadListings(query, turn, conditions, destinationId); }
+  try { await loadListings(query, turn, conditions, destinationId, false); }
   catch (error) { handleFailure(error, turn); }
   finally { finishRequest(turn); }
 }
 
 function startRequest(keepSearch=false) {
+  emptyCollection.clear();
   if (!keepSearch) lastSearch = null;
+  lastResults = null;
+  clearCards();
   active?.abort();
   placeLookup?.abort();
   active = new AbortController();
@@ -455,39 +590,33 @@ function handleFailure(error, turn) {
   }
 }
 
-async function submitTurn(query, fresh=false) {
+async function submitTurn(query, locationOverride=null) {
   query = query.trim();
-  if (!query) { input.focus(); return; }
+  if (!query && !locationOverride) { input.focus(); return; }
+  dismissUndo();
+  const fresh = /^(?:새(?:로운)?\s*검색|새로\s*(?:검색|찾)|처음부터|(?:조건|검색)\s*(?:전체\s*)?초기화)/.test(query);
+  if (fresh) listingView.clear(true);
   const turn = startRequest();
   waitingSearch = null;
   const draftAtSubmit = input.value;
   const wasPending = !fresh && pending;
   const previous = wasPending ? pendingBase : fresh ? null : confirmed;
-  const originalQuery = wasPending ? queryBeforeClarification : query;
+  const originalQuery = locationOverride ? (query || locationOverride) : wasPending ? queryBeforeClarification : query;
   conversation.textContent = '검색 조건을 확인하고 있어요.';
   try {
-    const data = await request('/api/conditions', {query, ...(previous ? {previous} : {}), ...(wasPending ? {pending} : {}), ...(!fresh && selectedPlace?.id ? {destinationId:selectedPlace.id} : {})}, active.signal);
+    const data = await request('/api/conditions', {query, ...(locationOverride ? {locationOverride} : {}), ...(previous ? {previous} : {}), ...(wasPending ? {pending} : {}), ...(!fresh && selectedPlace?.id ? {destinationId:selectedPlace.id} : {})}, active.signal);
     if (turn !== revision) return;
     if (input.value === draftAtSubmit) input.value = '';
     choices.replaceChildren();
-    const info = searchInfo.interpretation(data.interpretation);
+    const info = locationOverride && !query ? '' : searchInfo.interpretation(data.interpretation);
     const mobility = mobilityNote(data.conditions || data.pending?.conditions);
     byId('interpretationNote').textContent = [info,mobility].filter(Boolean).join(' ');
     if (data.state === 'clarify') {
-      pending = data.pending;
-      pendingBase = previous;
-      queryBeforeClarification = originalQuery;
-      offerClarification(data);
-      if (data.kind === 'destination' && data.lookupQuery && !data.candidates?.length) {
-        if (canUseRoutes()) destinationPicker(data.pending.conditions, originalQuery, turn, data.lookupQuery);
-        else waitingSearch = {query:originalQuery, lookupQuery:data.lookupQuery};
-      }
-      input.focus({preventScroll:true});
+      displayQuestion(data, previous, originalQuery, turn);
       return;
     }
     if (data.state !== 'ready' || !data.conditions) throw Error('조건을 확인하지 못했어요. 다시 입력해 주세요.');
-    pending = null;
-    pendingBase = null;
+    currentQuestion = pending = pendingBase = null;
     queryBeforeClarification = '';
     if (fresh || data.conditions.destination !== previous?.destination) selectedPlace = null;
     confirmed = data.conditions;
@@ -507,13 +636,10 @@ input.addEventListener('keydown', event => {
     if (!byId('submit').disabled) form.requestSubmit();
   }
 });
-for (const example of document.querySelectorAll('[data-query]')) {
-  example.addEventListener('click', () => {
-    input.value = example.dataset.query;
-    submitTurn(input.value, true);
-  });
-}
 function clearSearch() {
+  emptyCollection.clear();
+  dismissUndo();
+  currentQuestion = null;
   revision++;
   active?.abort();
   placeLookup?.abort();
@@ -532,8 +658,8 @@ function clearSearch() {
   conversation.textContent = '';
   byId('interpretationNote').textContent = '';
   choices.replaceChildren();
-  byId('conditions').replaceChildren();
-  clearCards();
+  showConditions(null);
+  clearCards(true);
   showIdleStatus();
   showBusy(false);
   reset.hidden = true;

@@ -7,11 +7,12 @@ export class FakeRedis {
  constructor(now=Date.now()){this.now=now;this.data=new Map();this.expires=new Map();this.calls=[];}
  read(k){if(this.expires.has(k)&&this.expires.get(k)<=this.now){this.data.delete(k);this.expires.delete(k);}return this.data.get(k);}
  write(k,v,seconds){this.data.set(k,v);if(seconds!=null)this.expires.set(k,this.now+Number(seconds)*1000);else this.expires.delete(k);return 'OK';}
+ increment(k){const n=Number(this.read(k)??'0');if(!Number.isSafeInteger(n))throw Error('invalid counter');this.data.set(k,String(n+1));}
  raw(args){this.calls.push(args);const [name,...a]=args;
  switch(name){
  case 'PING':return 'PONG';
  case 'GET':return this.read(a[0])??null;
- case 'SET':return this.write(a[0],a[1],a[2]==='EX'?a[3]:null);
+ case 'SET':if(a.includes('NX',2)&&this.read(a[0])!==undefined)return null;return this.write(a[0],a[1],a[2]==='EX'?a[3]:null);
  case 'SCAN':{const regex=new RegExp('^'+String(a[2]).replace(/[.+?^${}()|[\]\\]/g,'\\$&').replaceAll('*','.*')+'$');return ['0',[...this.data.keys()].filter(k=>this.read(k)!=null&&regex.test(k))];}
  case 'SMEMBERS':return [...(this.read(a[0])||[])];
  case 'MGET':return a.map(k=>this.read(k)??null);
@@ -42,6 +43,7 @@ export class FakeRedis {
   const [ledger,activeKey,observedKey,jobKey,reservationKey]=keys;
   const [cost,spent,stop,value,ttl,requestId,reservation]=args;
   if(lua===MONTHLY_RESERVE&&this.read(jobKey)!=null)return this.read(jobKey);
+  if(keys[5]&&(this.read(keys[5])??'0')!==args[7])return ['INVENTORY_CHANGED'];
   if(this.read(activeKey)!=null)return ['ACTIVE'];
   const counts=[ledger,observedKey].map(key=>{
    const raw=this.read(key)??'0';
@@ -61,6 +63,7 @@ export class FakeRedis {
  if(lua===IMPORT_DATASET_LISTING){
   const current=this.read(keys[0]);
   if(args[0]==='new'?current!==undefined:current!==args[1])return 0;
+  this.increment(keys[2]);
   const index=this.read(keys[1])||new Set();
   index.add(keys[0]);this.write(keys[1],index);
   this.write(keys[0],args[2]);return 1;
@@ -94,7 +97,7 @@ export class FakeRedis {
   this.write(keys[0],args[1],args[2]);return 1;
  }
  // Listing UPSERT script. Keep its first-seen timestamp while updating prices.
- if(lua.includes('item.firstCollectedAt')){if(keys[3]&&this.read(keys[3])!==args[2])return 0;const prev=this.read(keys[0]);const item=JSON.parse(args[0]);if(prev){const old=JSON.parse(prev);if(old.sourceDatasetId&&typeof old.lastSeenAt==='string'&&old.lastSeenAt>args[3])return 1;item.firstCollectedAt=old.firstCollectedAt||item.firstCollectedAt;}this.write(keys[0],JSON.stringify(item));const index=this.read(keys[1])||new Set();index.add(keys[0]);this.write(keys[1],index);this.write(keys[2],args[1]);return 1;}
+ if(lua.includes('item.firstCollectedAt')){if(keys[4]&&this.read(keys[4])!==args[2])return 0;const prev=this.read(keys[0]);const item=JSON.parse(args[0]);if(prev){const old=JSON.parse(prev);if(old.sourceDatasetId&&typeof old.lastSeenAt==='string'&&old.lastSeenAt>args[3])return 1;item.firstCollectedAt=old.firstCollectedAt||item.firstCollectedAt;}this.increment(keys[3]);this.write(keys[0],JSON.stringify(item));const index=this.read(keys[1])||new Set();index.add(keys[0]);this.write(keys[1],index);this.write(keys[2],args[1]);return 1;}
  throw Error('Unknown test Lua script');
  }
  async command(args){return this.raw(args);}

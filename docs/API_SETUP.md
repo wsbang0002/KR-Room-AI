@@ -41,7 +41,7 @@ Production 환경에 적용하고 저장한 다음 **Deployments → Redeploy**�
 
 ## 3. 버튼 하나로 연결 검사
 
-운영 사이트는 `PUBLIC_SAVED_LISTINGS=true`로 Redis와 기존 Apify Dataset의 매물을 로그인 전에도 검색할 수 있습니다. 저장소의 Vercel 설정은 `PUBLIC_SAVED_LISTINGS_PRODUCTION_HOST`로 이 공개 범위를 `kr-room-ai.vercel.app` 프로젝트의 Production 배포에 적용합니다. 다른 설치의 기본값은 비공개입니다. 재게시 권리 검토 설정인 `DATA_RIGHTS_REVIEWED`는 별도로 관리합니다. 홈 상단에서 기존 키로 **로그인**하면 수집할 조건을 확인하고 신규 매물 수집을 직접 요청할 수 있습니다. **로그아웃**을 누르거나 1시간이 지나면 검색 세션이 끝납니다. [KNU Room AI 홈](https://kr-room-ai.vercel.app/)
+운영 사이트는 `PUBLIC_SAVED_LISTINGS=true`로 Redis와 기존 Apify Dataset의 매물을 로그인 전에도 검색할 수 있습니다. 저장소의 Vercel 설정은 `PUBLIC_SAVED_LISTINGS_PRODUCTION_HOST`로 이 공개 범위를 `kr-room-ai.vercel.app` 프로젝트의 Production 배포에 적용합니다. 다른 설치의 기본값은 비공개입니다. 재게시 권리 검토 설정인 `DATA_RIGHTS_REVIEWED`는 별도로 관리합니다. 같은 배포에서 실시간 수집도 활성화하면, 가격·옵션을 적용하기 전 공식 시·군·구 또는 읍·면·동의 저장 매물이 확실히 0건인 검색만 PIN 없이 지역 수집을 요청합니다. 재고 조회 오류, 위치 불확실, 시·도 전체, 이용자 필터만 0건인 경우에는 자동 실행하지 않습니다. 비용은 운영 계정의 기존 Apify 월 예산에 합산합니다. 수동 수집에는 운영자 키로 로그인합니다. **로그아웃**을 누르거나 1시간이 지나면 검색 세션이 끝납니다. [KNU Room AI 홈](https://kr-room-ai.vercel.app/)
 
 외부 서비스 연결을 검사하려면 운영 콘솔에서 같은 키로 별도 로그인한 뒤 **서비스 연결 → 연결 검사**를 누릅니다. [운영 콘솔](https://kr-room-ai.vercel.app/admin)
 
@@ -58,7 +58,7 @@ Production 환경에 적용하고 저장한 다음 **Deployments → Redeploy**�
 
 신규 Actor는 상세 매물을 최대 20건 요청하며, 1회 기본 예약액과 설정 상한은 $0.51입니다. Apify의 일일 수집 횟수와 비용 제한은 적용하지 않습니다. 이전 일일 설정값이 있어도 다음 실행 가능 여부는 월 예산·계정 한도·예약·잠금으로 결정됩니다.
 
-`ENABLE_LIVE_COLLECTION=false`로 연결을 검사하세요. 새 Actor를 시작하려면 별도로 계정 한도와 Redis 예약을 검증하고 수집을 활성화해야 합니다.
+`ENABLE_LIVE_COLLECTION=false`로 연결을 검사하세요. 새 Actor를 시작하려면 계정 한도와 Redis 예약을 검증하고 수집을 활성화해야 합니다. 운영에서 외부 호출 없이 검색 화면을 점검할 때는 이미 매물을 보유한 지역을 사용하세요. 서버의 `ENABLE_LIVE_COLLECTION=false` 설정은 신규 Actor 실행을 차단합니다.
 
 ## 4. 지도·경로의 범위
 

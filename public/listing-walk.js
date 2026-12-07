@@ -105,7 +105,7 @@ function listingRouteIssue(mode, reason) {
   }
 }
 
-function listingWalk(room, conditions, signal, onDestination) {
+function listingWalk(room, conditions, signal, onDestination, onWalkChange) {
   const panel = element('div', 'listing-walk');
   const title = element('p', 'listing-commute');
   const origin = room.approximate === false ? '매물 위치 기준' : '대략적 매물 위치 기준';
@@ -139,10 +139,12 @@ function listingWalk(room, conditions, signal, onDestination) {
   }
 
   function choosePlace(target) {
-    if (target.id !== place?.id) routes = {};
+    const changed = target.id !== place?.id;
+    if (changed) routes = {};
     campusError = '';
     place = target;
     onDestination(place);
+    if (changed) onWalkChange?.(place, null);
     if (picker) picker.hidden = true;
     render();
   }
@@ -256,7 +258,10 @@ function listingWalk(room, conditions, signal, onDestination) {
       if (current === operation) {
         current = null;
         busyMode = null;
-        if (!signal.aborted) render();
+        if (!signal.aborted) {
+          render();
+          if (mode === 'walking') onWalkChange?.(place, routes.walking);
+        }
       }
     }
   }

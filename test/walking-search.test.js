@@ -73,20 +73,21 @@ test('explicit walking filters use the route budget before optional car checks',
 test('vehicle time filters use one car route per listing and include the exact time boundary',async()=>{
  const settings={...env,PUBLIC_SAVED_LISTINGS:'true'};
  const actor={headers:{}};
- for(const [typed,mode,expected,expectedTime] of [
-  ['대중교통(버스) 30분 이내','transit',['inside','boundary'],30],
-  ['자동차 30분 이내','car',['inside','boundary','outside'],20]
+ for(const [typed,mode,limit,carMinutes,expected,expectedTime] of [
+  ['대중교통(버스) 30분 이내','transit',30,20,['inside','boundary'],30],
+  ['대중교통(버스) 23분 이내','transit',23,15,['inside','boundary'],23],
+  ['자동차 30분 이내','car',30,20,['inside','boundary','outside'],20]
  ]){
   const query='원주시 원룸 '+typed;
   const parsed=await handleConditions({query,defaultCampus:true},{req:actor,env:settings});
   assert.equal(parsed.conditions.transportMode,mode);
-  assert.equal(parsed.conditions.maxCommuteMinutes,30);
+  assert.equal(parsed.conditions.maxCommuteMinutes,limit);
   assert.equal(parsed.destinationId,DEFAULT_DESTINATION_ID);
   const calls=[];
   const result=await search([room('inside',{rent:23}),room('boundary',{rent:21}),room('outside',{rent:22}),room('unknown',{latitude:null})],
    {query,confirmedConditions:parsed.conditions,destinationId:parsed.destinationId,automaticRoutes:true},async(item,place,{mode})=>{
     calls.push(mode);assert.equal(place.id,DEFAULT_DESTINATION_ID);
-    return {...tmap(item,{inside:19,boundary:20,outside:21}[item.id]),mode};
+    return {...tmap(item,{inside:carMinutes-1,boundary:carMinutes,outside:carMinutes+1}[item.id]),mode};
    },settings,actor);
   assert.deepEqual(calls,['car','car','car']);
   assert.deepEqual(result.data.results.map(item=>item.id).sort(),expected.sort());

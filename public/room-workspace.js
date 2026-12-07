@@ -307,11 +307,11 @@
       const values=el('dl');
       const mode=commuteMode(entry);
       const transitLink=mode!=='walking'&&transitAction(room,destination);
-      const bus=mode==='transit'?el('span','','대중교통 통학시간 '+transitMinutesLabel(car.minutes)+' · 자동차 시간 × 1.5'):null;
+      const bus=mode==='transit'?el('span','',transitMinutesLabel(car.minutes)):null;
       if(bus&&transitLink)bus.append(' ',transitLink);
       const travel = mode!=='walking'
         ? [
-            ['편도 버스 통학',bus||transitLink||'매물 위치 확인 필요'],
+            [bus?'대중교통 통학시간':'편도 버스 통학',bus||transitLink||'매물 위치 확인 필요'],
             ['편도 자동차 통학',car ? '예상 '+car.minutes+'분 · '+number.format(car.distance)+'m' : '조회 필요']
           ]
         : [route ? ['편도 도보 통학',route.minutes+'분 · '+route.name] : ['편도 통학시간','도보시간 조회 필요']];

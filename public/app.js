@@ -540,7 +540,7 @@ function listingCard(room, conditions, unknown, onWalkChange) {
     const mode = conditions.maxCommuteMinutes!=null ? conditions.transportMode : null;
     const carSummary = matches(car,'car') ? `자동차 예상 ${car.durationMinutes}분 · ${number.format(car.distanceMeters)}m` : '';
     if (mode==='transit') travelValue.textContent = matches(car,'car') ?
-      `${place.name}까지 대중교통 통학시간 ${transitMinutesLabel(car.durationMinutes)} · 자동차 시간 × 1.5` : '대중교통 시간 미확인';
+      `${place.name}까지 대중교통 통학시간 ${transitMinutesLabel(car.durationMinutes)}` : '대중교통 시간 미확인';
     else if (mode==='car') travelValue.textContent = carSummary ? `${place.name}까지 ${carSummary}` : '자동차 시간 미확인';
     else if (!matches(walk,'walking')) travelValue.textContent = '도보시간 미확인';
     else if (mode==='walk'||walk.durationMinutes<walkingCommuteLimit){

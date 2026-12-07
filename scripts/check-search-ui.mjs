@@ -560,7 +560,7 @@ test('automatic search routes populate commute summaries and compare before any 
   const rooms=[{id:'near',title:'도보 매물',rent:30},{id:'far',title:'차량 매물',rent:35}].map(room=>({...room,fee:5,
     region:'강원특별자치도 원주시 무실동',lat:37.32,lng:127.92}));
   const {page,type,result,calls,searchRoutes}=await openHome(t,{searchResults:()=>rooms,
-    commuteFixture:{place,automatic:true,minutes:{near:9,far:10},carMinutes:{near:20,far:18}}});
+    commuteFixture:{place,automatic:true,minutes:{near:9,far:10},carMinutes:{near:15,far:18}}});
   await type(search);
   await page.click('#submit');
   await result('results');
@@ -581,11 +581,17 @@ test('automatic search routes populate commute summaries and compare before any 
   await type('원주시 무실동 원룸, 대중교통(버스) 30분 이내');
   await page.click('#submit');
   await result('results');
-  assert.match(await summary(near),/대중교통 통학시간 30분 · 자동차 시간 × 1.5/);
-  assert.match(await summary(far),/대중교통 통학시간 27분 · 자동차 시간 × 1.5/);
+  assert.match(await summary(near),/대중교통 통학시간 23분$/);
+  assert.match(await summary(far),/대중교통 통학시간 27분$/);
+  await page.click(near+' .listing-route-summary');
+  assert.match(await page.$eval(near+' .listing-walk',el=>el.innerText),/대중교통 통학시간 23분/);
+  assert.doesNotMatch(await page.$eval(near+' .listing-walk',el=>el.innerText),/×|22\.5분/);
   assert.deepEqual(searchRoutes.slice(3),[['near','car'],['far','car']]);
   await page.evaluate(()=>location.hash='compare');
   await page.waitForSelector('.ws-annual-commute',{visible:true});
-  assert.match(await page.$eval('.ws-annual-commute',el=>el.innerText),/A 대중교통 → B 대중교통 · 연간 18시간 절약/);
+  assert.match(await page.$eval('.ws-annual-commute',el=>el.innerText),/A 대중교통 → B 대중교통 · 연간 24시간 더 걸림/);
+  const transitCard=await page.$eval('.ws-decision-card',el=>el.innerText);
+  assert.match(transitCard,/대중교통 통학시간\s+23분\s+카카오맵/);
+  assert.doesNotMatch(transitCard,/×|22\.5분/);
   assert.equal(calls('routes/walking').filter(r=>r.method==='POST').length,0);
 });

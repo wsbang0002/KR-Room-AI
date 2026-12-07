@@ -86,7 +86,7 @@ function placeFinder({labelText, submitText, initialName = '', signal, onSelect,
 const listingModeNames = {walking:'도보', bus:'버스', car:'자동차'};
 const walkingCommuteLimit = 10;
 const savedWalkingLifetime = 23 * 60 * 60 * 1000;
-const transitMinutesFromCar = minutes => minutes * 1.5;
+const transitMinutesFromCar = minutes => Math.round(minutes * 1.5);
 const transitMinutesLabel = minutes => number.format(transitMinutesFromCar(minutes))+'분';
 
 function walkingDistanceLabel(room,place,route) {
@@ -207,7 +207,7 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
         const car=routes.car;
         if ((conditions.transportMode==='transit'&&conditions.maxCommuteMinutes!=null || conditions.commuteLimits?.transit!=null) &&
           measuredRoute(car,'car')&&car.listingId===room.id&&car.destinationId===place?.id){
-          row.append(element('span','','대중교통 통학시간 '+transitMinutesLabel(car.durationMinutes)+' · 자동차 시간 × 1.5'));
+          row.append(element('span','','대중교통 통학시간 '+transitMinutesLabel(car.durationMinutes)));
         }
         row.append(link);
         details.append(row);

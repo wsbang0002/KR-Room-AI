@@ -43,12 +43,13 @@ const regionMap = byId('wonjuMap');
 let mapPicker;
 let loadingPicker = false;
 function loadStyles(href) {
-  if (!document.head.querySelector('link[href="' + href + '"]')) {
-    const sheet = document.createElement('link');
-    sheet.rel = 'stylesheet';
-    sheet.href = href;
-    document.head.append(sheet);
-  }
+  const existing = document.head.querySelector('link[href="' + href + '"]');
+  if (existing) return existing;
+  const sheet = document.createElement('link');
+  sheet.rel = 'stylesheet';
+  sheet.href = href;
+  document.head.append(sheet);
+  return sheet;
 }
 regionMap.closest('details').addEventListener('toggle', async event => {
   if (!event.currentTarget.open || mapPicker || loadingPicker) return;
@@ -964,8 +965,21 @@ function setupNavigation() {
       loadStyles('/workspace-tools.css');
       globalThis.roomWorkspace?.render('#' + id);
       if (id === 'calculator') {
-        loadStyles('/living-cost.css');
-        globalThis.livingCost?.init(visibleTool);
+        const calculator = visibleTool;
+        const stylesheet = loadStyles('/living-cost.css');
+        const showCalculator = () => {
+          calculator.removeAttribute('aria-busy');
+          globalThis.livingCost?.init(calculator);
+        };
+        if (stylesheet.sheet || stylesheet.dataset.failed) showCalculator();
+        else if (!calculator.hasAttribute('aria-busy')) {
+          calculator.setAttribute('aria-busy','true');
+          stylesheet.addEventListener('load',showCalculator,{once:true});
+          stylesheet.addEventListener('error',() => {
+            stylesheet.dataset.failed = 'true';
+            showCalculator();
+          },{once:true});
+        }
       }
     }
     if (id === 'map') {

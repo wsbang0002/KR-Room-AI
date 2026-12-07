@@ -165,8 +165,8 @@ test('ordinary Wonju searches display known campus minutes without requesting or
  await saveListings(opts.store,[listing],region);
  await walkingRoute({...listing,...listingOrigin(listing)},defaultCommuteDestination,{...opts,env});
  const unexpected=()=>assert.fail('saved search must not call a provider');
- const search=async()=>{
-  const response=await handleSearch({query:'원주시 단계동 원룸'},{...opts,req:{headers:{}},env,
+ const search=async(automaticRoutes)=>{
+  const response=await handleSearch({query:'원주시 단계동 원룸',automaticRoutes},{...opts,req:{headers:{}},env,
    fetcher:unexpected,calculateRoute:unexpected});
   assert.equal(response.status,200);
   assert.equal(response.data.conditions.destinationPlace,null);
@@ -176,7 +176,7 @@ test('ordinary Wonju searches display known campus minutes without requesting or
   return response.data.results[0].walkingRoute;
  };
  opts.store.now+=22*3600000;
- const saved=await search();
+ const saved=await search(true);
  assert.equal(saved?.durationMinutes,8);
  assert.equal(saved.cacheHit,true);
  assert.equal(saved.distanceMeters,undefined);

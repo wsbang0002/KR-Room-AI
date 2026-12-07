@@ -86,6 +86,17 @@ function placeFinder({labelText, submitText, initialName = '', signal, onSelect,
 const listingModeNames = {walking:'도보', bus:'버스', car:'자동차'};
 const walkingCommuteLimit = 10;
 const savedWalkingLifetime = 23 * 60 * 60 * 1000;
+const transitMinutesFromCar = minutes => minutes * 1.5;
+const transitMinutesLabel = minutes => number.format(transitMinutesFromCar(minutes))+'분';
+
+function walkingDistanceLabel(room,place,route) {
+  if (Number.isFinite(route.distanceMeters)) return number.format(route.distanceMeters)+'m';
+  const radians=degrees=>degrees*Math.PI/180;
+  const a=Math.sin(radians(place.lat-room.lat)/2)**2+
+    Math.cos(radians(room.lat))*Math.cos(radians(place.lat))*Math.sin(radians(place.lng-room.lng)/2)**2;
+  const meters=2*6371000*Math.asin(Math.sqrt(Math.min(1,a)));
+  return '직선거리 약 '+number.format(Math.round(meters/10)*10)+'m';
+}
 
 function listingTransitUrl(room, place) {
   if (!place?.verified || !validPoint(room) || !validPoint(place)) return null;
@@ -131,7 +142,7 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
   const searchPlace = conditions.destinationPlace?.verified ? conditions.destinationPlace : null;
   const inWonju = /원주시(?:\s|$)/.test(room.observedRegion || room.region || conditions.location || '');
   let place = searchPlace;
-  let routes = searchPlace ? {walking:room.walkingRoute} : {};
+  let routes = searchPlace ? {walking:room.walkingRoute,car:room.carRoute} : {};
   let current;
   let busyMode;
   let picker;
@@ -151,7 +162,7 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
     walkExpiry = setTimeout(() => {
       routes.walking = null;
       render();
-      onWalkChange?.(place, null);
+      onWalkChange?.(place, null,routes.car);
     }, remaining);
   }
 
@@ -193,6 +204,11 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
         link.href = url;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
+        const car=routes.car;
+        if ((conditions.transportMode==='transit'&&conditions.maxCommuteMinutes!=null || conditions.commuteLimits?.transit!=null) &&
+          measuredRoute(car,'car')&&car.listingId===room.id&&car.destinationId===place?.id){
+          row.append(element('span','','대중교통 통학시간 '+transitMinutesLabel(car.durationMinutes)+' · 자동차 시간 × 1.5'));
+        }
         row.append(link);
         details.append(row);
         continue;
@@ -202,10 +218,10 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
         route.destinationId === place.id;
       if (measured) {
         const result = element('div', 'listing-travel-result');
-        const distance=Number.isFinite(route.distanceMeters)?' · '+number.format(route.distanceMeters)+'m':'';
-        result.append(element('span', '', '예상 ' + route.durationMinutes + '분' + distance));
-        const limit = conditions.maxCommuteMinutes;
-        const filter = mode === 'walking' && conditions.transportMode === 'walk' &&
+        const distance=mode==='walking'?walkingDistanceLabel(room,place,route):number.format(route.distanceMeters)+'m';
+        result.append(element('span', '', '예상 ' + route.durationMinutes + '분 · ' + distance));
+        const limit = conditions.commuteLimits?.walk ?? (conditions.transportMode==='walk'?conditions.maxCommuteMinutes:null);
+        const filter = mode === 'walking' &&
           place.id === searchPlace?.id && Number.isFinite(limit)
           ? '검색 조건 ' + limit + '분 ' + (route.durationMinutes > limit ? '초과' : '이내') : null;
         const attribution = mode === 'walking' ? 'TMAP 보행 경로' : 'TMAP';
@@ -291,8 +307,8 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
         busyMode = null;
         if (!signal.aborted) {
           render();
-          if (mode === 'walking') onWalkChange?.(place,routes.walking);
-          if (mode === 'car' && place) onCarChange?.(place,routes.car);
+          if (mode === 'walking') onWalkChange?.(place,routes.walking,routes.car);
+          if (mode === 'car' && place) onCarChange?.(place,routes.car,routes.walking);
         }
       }
     }

@@ -1,12 +1,13 @@
 import {buildConfirmedConditions,conditionFields,destinationTurn,mentionedDestination,missingRegionTurn,needsWalkingDestination,searchTurn} from '../lib/search-turn.js';
 import {jobInventory,loadRegionInventory,publicListing,regionalSummary} from '../lib/inventory.js';
-import {buildConditions} from '../lib/conditions.js';
+import {buildConditions,commuteCaps} from '../lib/conditions.js';
 import {analyzeSearch} from '../lib/gemini.js';
 import {recommend} from '../lib/recommend.js';
 import {curatedCampusChoices,defaultCommuteDestination,getDestination,identifyDestination} from '../lib/destinations.js';
 import {resolveLocation} from '../lib/regions.js';
-import {cachedListingWalks,walkingRoute,walkingSettings,validWalkingPoint} from '../lib/walking.js';
+import {cachedListingWalks,unconfirmedRoute,WALKING_COMMUTE_LIMIT,walkingRoute,walkingSettings,validWalkingPoint} from '../lib/walking.js';
 import {collectionStatus} from '../lib/collection.js';
+import {sameOriginRequest} from '../lib/search-session.js';
 import {readerAccess,endpoint,HttpError,inventoryReader,publicSavedListings,requireCollector} from '../lib/security.js';
 async function searchDestination(id,name,options){
  if(id!=null){
@@ -30,14 +31,15 @@ function clarification(turn,region){
  return {status:422,data:{...turn,error:turn.question,...(region?{region}:{})}};
 }
 
-async function rankWithWalking(items,conditions,selection,options,{snapshot,publicVisitor},calculateRoute){
+async function rankWithRoutes(items,conditions,selection,options,{publicVisitor,automaticRoutes,cachedOnly},calculateRoute){
  const settings=walkingSettings(options.env);
- const walkingRoutes=new Map();
+ const walkingRoutes=new Map(),carRoutes=new Map();
  const walking={status:'not-requested',selectedCount:0,successCount:0};
- const requireDestinationTime=conditions.transportMode==='walk'&&selection.explicit&&
-  (!publicVisitor||conditions.maxCommuteMinutes!=null);
- const rank=()=>recommend(items,conditions,{snapshot,walkingRoutes,requireDestinationTime});
- if(!requireDestinationTime){
+ const caps=commuteCaps(conditions);
+ const needWalk=selection.explicit&&(caps.walk!=null||(conditions.transportMode==='walk'&&!publicVisitor));
+ const needCar=automaticRoutes&&(caps.car!=null||caps.transit!=null);
+ const rank=()=>recommend(items,conditions,{walkingRoutes,carRoutes,requireDestinationTime:needWalk});
+ if(!needWalk&&!needCar){
   return {...rank(),walking};
  }
  if(!selection.destination?.verified){
@@ -48,23 +50,70 @@ async function rankWithWalking(items,conditions,selection,options,{snapshot,publ
   walking.status='disabled';
   return {...rank(),walking};
  }
- inventoryReader(options.req,options.env);
+ if(!cachedOnly)inventoryReader(options.req,options.env);
  // Rank on cost and options first. Only candidates with confirmed non-commute
  // filters can spend a route slot. No inferred straight-line times participate.
- const shortlist=recommend(items,{...conditions,maxCommuteMinutes:null},{snapshot,walkingRoutes}).results
-  .filter(item=>item.id&&validWalkingPoint(item)).slice(0,settings.maxPerSearch);
- await Promise.all(shortlist.map(async item=>{
-  try{
-   const route=await calculateRoute(item,selection.destination,options);
-   walkingRoutes.set(item.id,route);
-  }catch{
-   walkingRoutes.set(item.id,{status:'unconfirmed',mode:'walking',provider:'tmap',reason:'unavailable'});
-  }
- }));
- walking.selectedCount=shortlist.length;
- walking.successCount=[...walkingRoutes.values()].filter(route=>route.status==='success').length;
- walking.status=shortlist.length===0?'no-eligible-listings':walking.successCount?'calculated':'unconfirmed';
+ const eligible=recommend(items,{...conditions,maxCommuteMinutes:null,commuteLimits:undefined},{walkingRoutes,carRoutes}).results
+  .filter(item=>item.id&&validWalkingPoint(item));
+ const reserveCar=needWalk&&needCar;
+ if(needWalk&&(automaticRoutes||cachedOnly)){
+  for(const [id,route] of await cachedListingWalks(eligible,selection.destination,options))walkingRoutes.set(id,route);
+ }
+ const maximum=settings.maxPerSearch-(reserveCar?Math.floor(settings.maxPerSearch/2):0);
+ async function measure(rooms,mode,routes){
+  walking.selectedCount+=rooms.length;
+  await Promise.all(rooms.map(async room=>{
+   try{routes.set(room.id,await calculateRoute(room,selection.destination,{...options,mode}));}
+   catch{routes.set(room.id,unconfirmedRoute('unavailable',mode));}
+  }));
+ }
+ if(needWalk&&!cachedOnly)await measure(eligible.filter(room=>!walkingRoutes.has(room.id)).slice(0,maximum),'walking',walkingRoutes);
+ if(needCar&&!Array.from(walkingRoutes.values()).some(route=>routeStopReasons.has(route.reason))){
+  const candidates=needWalk?eligible.filter(room=>{
+   const walk=walkingRoutes.get(room.id);
+   return walk?.status==='success'&&(caps.walk==null||walk.durationMinutes<=caps.walk);
+  }):eligible;
+  await measure(candidates.slice(0,settings.maxPerSearch-walking.selectedCount),'car',carRoutes);
+ }
+ walking.successCount=[...walkingRoutes.values(),...carRoutes.values()].filter(route=>route.status==='success').length;
+ walking.status=!eligible.length?'no-eligible-listings':walking.successCount?'calculated':'unconfirmed';
  return {...rank(),walking};
+}
+
+const needsCar=room=>room.walkingRoute?.status==='success'&&room.walkingRoute.durationMinutes>=WALKING_COMMUTE_LIMIT;
+const routeStopReasons=new Set(['daily-limit','user-rate-limit','redis-unavailable','upstream-rate-limit','authentication','unauthorized']);
+
+async function loadSearchCommutes(rooms,destination,options,calculateRoute,remaining){
+ const pending=rooms.filter(room=>room.id&&validWalkingPoint(room)&&(!room.walkingRoute||needsCar(room)));
+ let cursor=0, stopped=false;
+ async function measure(room,mode){
+  remaining--;
+  let route;
+  try{route=await calculateRoute(room,destination,{...options,mode});}
+  catch{route=unconfirmedRoute('unavailable',mode);}
+  room[mode==='car'?'carRoute':'walkingRoute']=route;
+  stopped ||= routeStopReasons.has(route.reason);
+ }
+ while(remaining>0&&cursor<pending.length&&!stopped){
+  if(remaining===1){
+   const room=pending.slice(cursor).find(needsCar)||pending[cursor];
+   await measure(room,needsCar(room)?'car':'walking');
+   break;
+  }
+  const batch=[];
+  let planned=0;
+  while(cursor<pending.length){
+   const room=pending[cursor];
+   // Reserve a possible car lookup for higher-ranked rooms before taking more walks.
+   const calls=room.walkingRoute?1:2;
+   if(planned+calls>remaining)break;
+   batch.push(room);
+   planned+=calls;
+   cursor++;
+  }
+  await Promise.all(batch.filter(room=>!room.walkingRoute).map(room=>measure(room,'walking')));
+  if(!stopped)await Promise.all(batch.filter(needsCar).slice(0,remaining).map(room=>measure(room,'car')));
+ }
 }
 
 export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store,calculateRoute=walkingRoute}={}){
@@ -92,7 +141,9 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
  let conditions=build(null);
  const name=hasConfirmed?confirmed.destination:body.edits?.destination||mentionedDestination(text);
  const destinationId=hasConfirmed&&confirmed.destination===null?null:body.destinationId;
- const selection=await searchDestination(destinationId,name,options);
+ const wonju=location=>/(?:^|\s)원주시(?:\s|$)/u.test(location);
+ const defaultForLimit=body.automaticRoutes===true&&!name&&conditions.maxCommuteMinutes!=null&&wonju(conditions.location);
+ const selection=await searchDestination(destinationId||(defaultForLimit?defaultCommuteDestination.id:null),name,options);
  const place=selection.destination;
  // Resolve required inputs before AI reservations, inventory reads or route work.
  if(!hasConfirmed&&!body.edits?.location&&!place){
@@ -132,16 +183,24 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
   if(!loaded)loaded=await loadRegionInventory(conditions.location,options);
  }
  const coverage=regionalSummary(loaded,conditions.location);
- const ranked=await rankWithWalking(loaded.items,conditions,selection,options,{snapshot:false,publicVisitor:!reader},calculateRoute);
- // A suggested campus only displays a known route. It is never an implicit search criterion.
- const routeDisplayPlace=place||(!selection.explicit&&/(?:^|\s)원주시(?:\s|$)/u.test(conditions.location)
-  ? defaultCommuteDestination:null);
+ const automaticRoutes=body.automaticRoutes===true&&!hasJob&&(reader||sharingEnabled&&sameOriginRequest(req,env));
+ const ranked=await rankWithRoutes(loaded.items,conditions,selection,options,
+  {publicVisitor:!reader,automaticRoutes,cachedOnly:body.automaticRoutes===false},calculateRoute);
+ // The default campus supplies display metrics without changing the search filters or ranking.
+ const routeDisplayPlace=place||(!selection.explicit&&wonju(conditions.location)?defaultCommuteDestination:null);
  if(routeDisplayPlace&&(ranked.walking.status==='not-requested'||ranked.walking.status==='calculated')){
   const rooms=[...ranked.results,...ranked.unverified].filter(room=>!room.walkingRoute);
   const cached=await cachedListingWalks(rooms,routeDisplayPlace,options);
   for(const room of rooms){
    const route=cached.get(room.id);
    if(route)room.walkingRoute=route;
+  }
+  const settings=walkingSettings(env);
+  const remaining=settings.maxPerSearch-ranked.walking.selectedCount;
+  const caps=commuteCaps(conditions);
+  if(automaticRoutes&&caps.car==null&&caps.transit==null&&conditions.transportMode!=='transit'&&settings.enabled&&
+     settings.keyConfigured&&settings.dailyLimit>0&&remaining>0&&ranked.results.length){
+   await loadSearchCommutes(ranked.results,routeDisplayPlace,options,calculateRoute,remaining);
   }
  }
  if(!reader?.canCollect){

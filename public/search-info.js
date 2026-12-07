@@ -4,7 +4,6 @@ const searchInfo = (() => {
     redis:'저장 매물', 'apify-api':'Apify Dataset', 'apify-cache':'최근 조회한 Apify Dataset',
     'apify-run':'신규 수집 Dataset', 'apify-stale':'이전 Apify 자료', snapshot:'저장본', 'snapshot-fallback':'이전 저장본'
   };
-  const modes = {walk:'도보', transit:'대중교통', car:'자동차'};
   function date(value) {
     if (!value) return '미확인';
     const day = new Date(value);
@@ -38,8 +37,7 @@ const searchInfo = (() => {
   }
   function mobility(c,walkingEnabled) {
     if (c?.maxCommuteMinutes == null) return '';
-    if (c.transportMode === 'car' || c.transportMode === 'transit') return `${modes[c.transportMode]} 시간은 검색 시 일괄 조회하지 않아요. 방 찾기의 매물 카드에서 조회 가능한 경로를 확인해 주세요.`;
-    return walkingEnabled === false ? '현재 도보 시간 계산이 꺼져 있어요.' : '';
+    return walkingEnabled === false ? '현재 이동시간을 조회할 수 없어요.' : '';
   }
   function inventoryRow(row) {
     return `${row.location} · ${row.count}건 · 자료 ${source(row.sources)} · 최근 수집 ${date(row.lastCollectedAt)} · 원본 마지막 관측 ${date(row.lastSeenAt)}`;

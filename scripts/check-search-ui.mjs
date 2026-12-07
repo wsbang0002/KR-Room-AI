@@ -7,6 +7,9 @@ import {createRequire} from 'node:module';
 import {extname} from 'node:path';
 import {after, before, test} from 'node:test';
 import {handleConditions} from '../api/conditions.js';
+import {handleSearch} from '../api/search.js';
+import {saveListings} from '../lib/listing-store.js';
+import {FakeRedis} from '../test-support/fake-redis.js';
 
 const puppeteer = createRequire(import.meta.url)('puppeteer-core');
 const base = 'https://knu-room.invalid';
@@ -34,6 +37,10 @@ async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults,
   const savedWalks = new Map();
   const walkKey=(listingId,destinationId)=>JSON.stringify([listingId,destinationId]);
   let access = signedIn ? 'reader' : 'guest';
+  const searchRoutes=[];
+  const inventory=commuteFixture?.automatic?new FakeRedis():null;
+  if(inventory)await saveListings(inventory,(searchResults?.(access)||[]).map(room=>({...room,roomType:'원룸'})),
+    '강원특별자치도 원주시 무실동');
   page.on('pageerror', error => pageErrors.push(error.message));
 
   // Serve the real frontend from the repository, with every HTTP request intercepted
@@ -83,6 +90,19 @@ async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults,
       if (pathname === '/api/conditions') return send(await handleConditions(body, {env:{AI_PROVIDER:'local'}}));
       if (pathname === '/api/search') {
         if (failSearchOnce) { failSearchOnce = false; return req.abort('internetdisconnected'); }
+        if(inventory){
+          const {status,data}=await handleSearch(body,{req:{headers:{}},store:inventory,
+            env:{PUBLIC_SAVED_LISTINGS:'true',ENABLE_WALKING_ROUTES:'true',TMAP_APP_KEY:'mock'},
+            fetcher:()=>assert.fail('search fixture must stay offline'),
+            calculateRoute:async(room,place,{mode})=>{
+              searchRoutes.push([room.id,mode]);
+              const time=new Date().toISOString();
+              return {status:'success',mode,provider:'tmap',listingId:room.id,destinationId:place.id,
+                durationMinutes:mode==='walking'?commuteFixture.minutes[room.id]:commuteFixture.carMinutes?.[room.id]??4,
+                distanceMeters:mode==='walking'?600:720,calculatedAt:time,serverTime:time};
+            }});
+          return req.respond({status,contentType:'application/json',body:JSON.stringify(data)});
+        }
         const routeDisplayPlace=commuteFixture?.persist ? commuteFixture.place : undefined;
         const results=(searchResults?.(access)||[]).map(room=>routeDisplayPlace ?
           {...room,walkingRoute:savedWalks.get(walkKey(room.id,routeDisplayPlace.id))} : room);
@@ -120,7 +140,7 @@ async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults,
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await refreshed;
   };
-  return {page, draft, type, result, calls, setAccess};
+  return {page, draft, type, result, calls, setAccess, searchRoutes};
 }
 
 test('examples leave an editable draft; composing Enter, keyCode 229, and Shift+Enter do not submit', async t => {
@@ -205,8 +225,10 @@ test('map walking catalogue loads on expansion and only explicit submission calc
   await page.click('#mapViewButton');
   await page.waitForSelector('#publicRoute',{visible:true});
   assert.equal(calls('routes/walking').length,0);
+  const loaded=page.waitForResponse(response=>response.url()===base+'/api/routes/walking?places=public');
   await page.click('#publicRoute > summary');
-  await page.waitForFunction(()=>!document.querySelector('#routeOrigin').disabled);
+  await loaded;
+  await page.waitForSelector('#routeOrigin option[value="station-wonju"]');
   assert.deepEqual(calls('routes/walking').map(r=>r.method),['GET']);
   await page.select('#routeOrigin','station-wonju');
   await page.select('#routeDestination',place.id);
@@ -531,4 +553,39 @@ test('comparison estimates editable living costs and shows travel modes at the 1
   assert.match(await page.$eval('[data-room-id="option-1"]',card=>card.innerText),/원주캠퍼스까지 버스·자동차 확인/);
   assert.equal(calculated().length,4);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),true);
+});
+
+test('automatic search routes populate commute summaries and compare before any route button is pressed',async t=>{
+  const place={id:'knu-wonju',name:'강원대학교 원주캠퍼스',verified:true,lat:37.3052,lng:127.9229};
+  const rooms=[{id:'near',title:'도보 매물',rent:30},{id:'far',title:'차량 매물',rent:35}].map(room=>({...room,fee:5,
+    region:'강원특별자치도 원주시 무실동',lat:37.32,lng:127.92}));
+  const {page,type,result,calls,searchRoutes}=await openHome(t,{searchResults:()=>rooms,
+    commuteFixture:{place,automatic:true,minutes:{near:9,far:10},carMinutes:{near:20,far:18}}});
+  await type(search);
+  await page.click('#submit');
+  await result('results');
+  const near='[data-room-id="near"]';
+  const far='[data-room-id="far"]';
+  const summary=selector=>page.$eval(selector+' .listing-route-value',el=>el.innerText);
+  assert.match(await summary(near),/도보 예상 9분 · 600m/);
+  assert.match(await summary(far),/자동차 예상 18분 · 720m/);
+  assert.deepEqual(searchRoutes,[['near','walking'],['far','walking'],['far','car']]);
+  for(const selector of [near,far])await page.click(selector+' [data-ws-action=compare]');
+  await page.evaluate(()=>location.hash='compare');
+  await page.waitForSelector('.ws-annual-commute',{visible:true});
+  assert.match(await page.$eval('.ws-annual-commute',el=>el.innerText),/A 도보 → B 자동차 · 연간 54시간 더 걸림/);
+  assert.equal(calls('routes/walking').filter(r=>r.method==='POST').length,0);
+
+  await page.evaluate(()=>location.hash='search');
+  await page.waitForSelector('#query',{visible:true});
+  await type('원주시 무실동 원룸, 대중교통(버스) 30분 이내');
+  await page.click('#submit');
+  await result('results');
+  assert.match(await summary(near),/대중교통 통학시간 30분 · 자동차 시간 × 1.5/);
+  assert.match(await summary(far),/대중교통 통학시간 27분 · 자동차 시간 × 1.5/);
+  assert.deepEqual(searchRoutes.slice(3),[['near','car'],['far','car']]);
+  await page.evaluate(()=>location.hash='compare');
+  await page.waitForSelector('.ws-annual-commute',{visible:true});
+  assert.match(await page.$eval('.ws-annual-commute',el=>el.innerText),/A 대중교통 → B 대중교통 · 연간 18시간 절약/);
+  assert.equal(calls('routes/walking').filter(r=>r.method==='POST').length,0);
 });

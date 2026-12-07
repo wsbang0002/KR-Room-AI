@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handleSearch} from '../api/search.js';
+import {handleConditions} from '../api/conditions.js';
 import {saveListings} from '../lib/listing-store.js';
 import {DEFAULT_DESTINATION_ID} from '../lib/destinations.js';
 import {FakeRedis} from '../test-support/fake-redis.js';
@@ -16,15 +17,104 @@ function room(id,fields={}){
  return {id,rent:30,maintenance_cost:50000,room_type:'원룸',address:region+' 단계동',
   latitude:37.34,longitude:127.96,location_is_approximate:true,...fields};
 }
-async function search(rooms,body,calculateRoute,settings=env){
+async function search(rooms,body,calculateRoute,settings=env,actor=req){
  const store=new FakeRedis();
  await saveListings(store,rooms,region);
- return handleSearch(body,{req,env:settings,store,calculateRoute,
+ return handleSearch(body,{req:actor,env:settings,store,calculateRoute,
   fetcher:async()=>{throw Error('Unexpected external API access');}});
 }
 const tmap=(room,minutes)=>({
  status:'success',provider:'tmap',mode:'walking',originApproximate:room.approximate,
  durationMinutes:minutes,distanceMeters:800,calculatedAt:'2026-11-19T00:00:00Z'
+});
+
+test('guest search automatically measures only walking below ten minutes and adds cars from ten minutes within the shared cap',async()=>{
+ const called=[];
+ const listings=[room('near',{rent:20}),room('boundary',{rent:21}),room('far',{rent:22}),room('later',{rent:23}),
+  room('no-coordinates',{latitude:null,rent:24}),room('expensive',{rent:70})];
+ const measure=async(item,place,{mode})=>{
+  assert.equal(place.id,DEFAULT_DESTINATION_ID);
+  called.push([item.id,mode]);
+  return mode==='car'?{...tmap(item,4),mode,distanceMeters:1800}:tmap(item,{near:9,boundary:10,far:11}[item.id]);
+ };
+ const result=await search(listings,{query:'원주시 원룸 관리비 포함 월 45만원 이하',automaticRoutes:true},measure,
+  {...env,PUBLIC_SAVED_LISTINGS:'true'},{headers:{}});
+ assert.equal(result.status,200);
+ assert.equal(result.data.conditions.destinationPlace,null);
+ assert.deepEqual(called,[['near','walking'],['boundary','walking'],['boundary','car'],['far','walking'],['far','car']]);
+ assert.deepEqual(result.data.results.map(({id,walkingRoute,carRoute})=>[id,walkingRoute?.durationMinutes,carRoute?.distanceMeters]),
+  [['near',9,undefined],['boundary',10,1800],['far',11,1800],['later',undefined,undefined],['no-coordinates',undefined,undefined]]);
+});
+
+test('automatic search stops before scheduling more modes after a shared route limit',async()=>{
+ const calls=[];
+ const result=await search(Array.from({length:6},(_,i)=>room('r'+i)),{query:'원주시 원룸',automaticRoutes:true},
+  async (item,_,{mode})=>{
+   calls.push(mode);
+   return item.id==='r0'?tmap(item,11):{status:'unconfirmed',mode,provider:'tmap',reason:'daily-limit'};
+  });
+ assert.deepEqual(calls,['walking','walking']);
+ assert.equal(result.data.results.length,6);
+ assert.equal(result.data.results[0].carRoute,undefined);
+});
+
+test('explicit walking filters use the route budget before optional car checks',async()=>{
+ const calls=[];
+ const result=await search(Array.from({length:5},(_,i)=>room('r'+i,{rent:25+i})),
+  {query,destinationId:DEFAULT_DESTINATION_ID,automaticRoutes:true},async(item,_place,{mode='walking'})=>{
+   calls.push([item.id,mode]);
+   return {...tmap(item,mode==='car'?4:14),mode};
+  });
+ assert.deepEqual(calls,[['r0','walking'],['r1','walking'],['r2','walking'],['r3','walking'],['r4','walking']]);
+ assert.deepEqual(result.data.results.map(room=>room.id),['r0','r1','r2','r3','r4']);
+ assert.equal(result.data.results[0].carRoute,undefined);
+});
+
+test('vehicle time filters use one car route per listing and include the exact time boundary',async()=>{
+ const settings={...env,PUBLIC_SAVED_LISTINGS:'true'};
+ const actor={headers:{}};
+ for(const [typed,mode,expected,expectedTime] of [
+  ['대중교통(버스) 30분 이내','transit',['inside','boundary'],30],
+  ['자동차 30분 이내','car',['inside','boundary','outside'],20]
+ ]){
+  const query='원주시 원룸 '+typed;
+  const parsed=await handleConditions({query,defaultCampus:true},{req:actor,env:settings});
+  assert.equal(parsed.conditions.transportMode,mode);
+  assert.equal(parsed.conditions.maxCommuteMinutes,30);
+  assert.equal(parsed.destinationId,DEFAULT_DESTINATION_ID);
+  const calls=[];
+  const result=await search([room('inside',{rent:23}),room('boundary',{rent:21}),room('outside',{rent:22}),room('unknown',{latitude:null})],
+   {query,confirmedConditions:parsed.conditions,destinationId:parsed.destinationId,automaticRoutes:true},async(item,place,{mode})=>{
+    calls.push(mode);assert.equal(place.id,DEFAULT_DESTINATION_ID);
+    return {...tmap(item,{inside:19,boundary:20,outside:21}[item.id]),mode};
+   },settings,actor);
+  assert.deepEqual(calls,['car','car','car']);
+  assert.deepEqual(result.data.results.map(item=>item.id).sort(),expected.sort());
+  assert.equal(result.data.results.find(item=>item.id==='boundary').commuteMinutes,expectedTime);
+  assert.deepEqual(result.data.unverified.map(item=>item.id),['unknown']);
+ }
+});
+
+test('one search can require all three time limits and reuses the same car response for transit and car',async()=>{
+ const query='원주시 원룸, 대중교통(버스) 30분 이내, 도보(걸어서) 15분 이내, 자동차 30분 이내';
+ const parsed=await handleConditions({query,defaultCampus:true},{req,env:{...env,AI_PROVIDER:'local'}});
+ assert.deepEqual(parsed.conditions.commuteLimits,{transit:30,walk:15,car:30});
+ const calls=[];
+ const result=await search([room('match',{rent:21}),room('slow-walk',{rent:22}),room('slow-car',{rent:23})],
+  {query,confirmedConditions:parsed.conditions,automaticRoutes:true},async(item,_place,{mode})=>{
+   calls.push([item.id,mode]);
+   return {...tmap(item,mode==='walking'?(item.id==='slow-walk'?16:15):(item.id==='slow-car'?21:20)),mode};
+  });
+ assert.deepEqual(calls,[['match','walking'],['slow-walk','walking'],['slow-car','walking'],['match','car'],['slow-car','car']]);
+ assert.deepEqual(result.data.results.map(item=>[item.id,item.commuteMinutes]),[['match',30]]);
+ assert.deepEqual(result.data.unverified,[]);
+});
+
+test('an automatic inventory refresh never calculates a route to apply its time filters',async()=>{
+ const result=await search([room('r')],{query,destinationId:DEFAULT_DESTINATION_ID,automaticRoutes:false},
+  ()=>assert.fail('refresh must use existing measurements only'));
+ assert.equal(result.data.results.length,0);
+ assert.deepEqual(result.data.unverified[0].missingConditions,['이동시간']);
 });
 
 test('search applies non-commute filters before selecting five routes, including approximate origins', async()=>{

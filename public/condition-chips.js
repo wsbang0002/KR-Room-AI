@@ -12,6 +12,7 @@ function copySearchConditions(input) {
   for (const key of [...Object.keys(chipBudgetLabels),'maxCommuteMinutes']) {
     draft[key] = Number.isFinite(c[key]) ? c[key] : null;
   }
+  if(c.commuteLimits)draft.commuteLimits={...c.commuteLimits};
   for (const key of chipArrayFields) {
     draft[key] = Array.isArray(c[key]) ? [...new Set(c[key].filter(value => typeof value === 'string'))] : [];
   }
@@ -31,10 +32,14 @@ function searchConditionChips(input) {
   for (const [field,label] of Object.entries(chipBudgetLabels)) {
     if (c[field] !== null) add(field,c[field],label + ' ' + money(c[field]) + ' 이하');
   }
-  if (c.transportMode && (c.transportMode !== 'walk' || c.destination || c.maxCommuteMinutes !== null)) {
-    add('transportMode',c.transportMode,modes[c.transportMode]);
+  if (c.commuteLimits) {
+    for (const [mode,limit] of Object.entries(c.commuteLimits))add('commuteLimits',mode,modes[mode]+' '+limit+'분 이내');
+  } else {
+    if (c.transportMode && (c.transportMode !== 'walk' || c.destination || c.maxCommuteMinutes !== null)) {
+      add('transportMode',c.transportMode,modes[c.transportMode]);
+    }
+    if (c.maxCommuteMinutes !== null) add('maxCommuteMinutes',c.maxCommuteMinutes,'이동시간 ' + c.maxCommuteMinutes + '분 이내');
   }
-  if (c.maxCommuteMinutes !== null) add('maxCommuteMinutes',c.maxCommuteMinutes,'이동시간 ' + c.maxCommuteMinutes + '분 이내');
   for (const value of c.roomTypes) add('roomTypes',value,roomTypes[value] || value);
   for (const value of c.requiredOptions) add('requiredOptions',value,value + ' 필수');
   for (const value of c.preferredOptions) {
@@ -52,6 +57,11 @@ function withoutSearchCondition(input, field, value) {
   if (!Object.hasOwn(draft,field)) return draft;
   if (field === 'weights') {
     draft.weights = {...chipDefaultWeights};
+  } else if (field === 'commuteLimits') {
+    delete draft.commuteLimits[value];
+    const remaining=Object.entries(draft.commuteLimits);
+    if(remaining.length<2)delete draft.commuteLimits;
+    if(draft.transportMode===value)[draft.transportMode,draft.maxCommuteMinutes]=remaining[0]||[null,null];
   } else if (chipArrayFields.includes(field)) {
     draft[field] = draft[field].filter(item => item !== value);
     // The server also includes each required option in its preference list.

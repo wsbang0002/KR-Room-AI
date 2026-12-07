@@ -534,13 +534,23 @@ function listingCard(room, conditions, unknown, onWalkChange) {
   const travelValue = element('span', 'listing-route-value');
   travelLabel.append(element('span', 'listing-route-label', '통학'), travelValue);
   travel.append(travelLabel);
-  function updateWalking(place, route) {
-    const measured = place?.verified && validPoint(place) && validPoint(room) && measuredRoute(route) &&
+  function updateWalking(place, walk, car) {
+    const matches = (route,mode) => place?.verified && validPoint(place) && validPoint(room) && measuredRoute(route,mode) &&
       route.listingId === room.id && route.destinationId === place.id;
-    travelValue.textContent = !measured ? '도보시간 미확인' : route.durationMinutes < walkingCommuteLimit
-      ? `${place.name}까지 도보 예상 ${route.durationMinutes}분` : `${place.name}까지 버스·자동차 확인`;
+    const mode = conditions.maxCommuteMinutes!=null ? conditions.transportMode : null;
+    const carSummary = matches(car,'car') ? `자동차 예상 ${car.durationMinutes}분 · ${number.format(car.distanceMeters)}m` : '';
+    if (mode==='transit') travelValue.textContent = matches(car,'car') ?
+      `${place.name}까지 대중교통 통학시간 ${transitMinutesLabel(car.durationMinutes)} · 자동차 시간 × 1.5` : '대중교통 시간 미확인';
+    else if (mode==='car') travelValue.textContent = carSummary ? `${place.name}까지 ${carSummary}` : '자동차 시간 미확인';
+    else if (!matches(walk,'walking')) travelValue.textContent = '도보시간 미확인';
+    else if (mode==='walk'||walk.durationMinutes<walkingCommuteLimit){
+      const walkSummary=`${place.name}까지 도보 예상 ${walk.durationMinutes}분 · ${walkingDistanceLabel(room,place,walk)}`;
+      travelValue.textContent = mode==='walk'&&walk.durationMinutes>=walkingCommuteLimit&&carSummary ?
+        `${walkSummary} · ${carSummary}` : walkSummary;
+    } else if (carSummary) travelValue.textContent = `${place.name}까지 ${carSummary}`;
+    else travelValue.textContent = `${place.name}까지 버스·자동차 확인`;
   }
-  updateWalking(destination, room.walkingRoute);
+  updateWalking(destination,room.walkingRoute,room.carRoute);
   if (routesAvailable) {
     travel.append(listingWalk(room, conditions, cardLifetime.signal, place => {
       globalThis.propertyMap?.recordRoute?.(room, place);
@@ -550,11 +560,12 @@ function listingCard(room, conditions, unknown, onWalkChange) {
       replacement.open = maps.open;
       maps.replaceWith(replacement);
       maps = replacement;
-    }, (place, route) => {
-      updateWalking(place, route);
+    }, (place,route,car) => {
+      updateWalking(place,route,car);
       onWalkChange?.(place, route);
       globalThis.roomWorkspace?.recordRoute?.(room, place, route);
-    }, (place, route) => {
+    }, (place,route,walk) => {
+      updateWalking(place,walk,route);
       globalThis.roomWorkspace?.recordRoute?.(room, place, route, 'car');
     }));
   }
@@ -633,7 +644,8 @@ async function loadListings(query, turn, conditions, destinationId, allowCollect
   resultStatus.textContent = '조건에 맞는 매물을 찾고 있어요.';
   let data;
   try {
-    data = await request('/api/search', {query, confirmedConditions:conditions, ...(destinationId ? {destinationId} : {})}, active.signal);
+    data = await request('/api/search', {query, confirmedConditions:conditions,
+      ...(destinationId ? {destinationId} : {}), automaticRoutes:allowCollection}, active.signal);
   } catch (error) {
     if (turn === revision && error.status === 422 && error.data?.state === 'clarify') {
       displayQuestion(error.data, conditions, query, turn, !undoState);
@@ -654,7 +666,8 @@ async function loadListings(query, turn, conditions, destinationId, allowCollect
   byId('results').dataset.state = summary.state;
   const mobility = mobilityNote(c);
   resultStatus.textContent = [summary.text, mobility].filter(Boolean).join(' ');
-  const coverageNotice = data.coverage?.stale || ['partial','unknown-region'].includes(data.coverage?.state);
+  const coverageNotice = data.coverage?.stale || ['partial','unknown-region'].includes(data.coverage?.state) ||
+    (c.maxCommuteMinutes!=null&&data.unverified.some(room=>room.missingConditions?.includes('이동시간')));
   resultStatus.dataset.compact = String(!mobility && !coverageNotice);
   showConditions(c);
   observeResults(data);
@@ -755,7 +768,7 @@ async function submitTurn(query, locationOverride=null) {
   const originalQuery = locationOverride ? (query || locationOverride) : wasPending ? queryBeforeClarification : query;
   conversation.textContent = '검색 조건을 확인하고 있어요.';
   try {
-    const data = await request('/api/conditions', {query, ...(locationOverride ? {locationOverride} : {}), ...(previous ? {previous} : {}), ...(wasPending ? {pending} : {}), ...(!fresh && selectedPlace?.id ? {destinationId:selectedPlace.id} : {})}, active.signal);
+    const data = await request('/api/conditions', {query,defaultCampus:true, ...(locationOverride ? {locationOverride} : {}), ...(previous ? {previous} : {}), ...(wasPending ? {pending} : {}), ...(!fresh && selectedPlace?.id ? {destinationId:selectedPlace.id} : {})}, active.signal);
     if (turn !== revision) return;
     const clearSubmittedDraft = () => {
       if (turn === revision && input.value === draftAtSubmit) input.value = '';
@@ -849,6 +862,7 @@ directForm.addEventListener('submit',async event=>{
     draft[field]=values.get(field)==='' ? null : Number(values.get(field));
   }
   if (draft.maxCommuteMinutes !== null && !draft.transportMode) draft.transportMode='walk';
+  if (draft.transportMode!==previous.transportMode||draft.maxCommuteMinutes!==previous.maxCommuteMinutes) delete draft.commuteLimits;
   const previousPlace=selectedPlace || lastResults?.conditions.destinationPlace;
   const destinationId=draft.destination && draft.destination===previousPlace?.name ? previousPlace.id : undefined;
   dismissUndo();
@@ -857,7 +871,7 @@ directForm.addEventListener('submit',async event=>{
     if (region===previous.location) draft.location=previous.location;
     else {
       // A previous-condition payload makes this a deterministic region edit in the existing endpoint.
-      const resolved=await request('/api/conditions',{query:region,previous:draft},active.signal);
+      const resolved=await request('/api/conditions',{query:region,previous:draft,defaultCampus:true},active.signal);
       if (turn!==revision) return;
       if (resolved.kind==='region' && resolved.state==='clarify') {
         directFilters.open=false;

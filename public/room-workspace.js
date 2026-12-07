@@ -177,13 +177,16 @@
     const hours = Math.floor(formatted/60), rest = formatted%60;
     return [hours ? hours.toLocaleString('ko-KR')+'시간' : '', rest || !hours ? rest+'분' : ''].filter(Boolean).join(' ');
   };
-  const transitCommute = entry => entry.route?.minutes >= walkingCommuteLimit;
+  const commuteMode = entry => entry.car&&entry.searchMode ? entry.searchMode :
+    entry.route?.minutes>=walkingCommuteLimit || (!entry.route&&entry.car) ? 'car' : 'walking';
 
   function annualCommute(baseline,alternative,days) {
-    if(!baseline.route||!alternative.route)return '두 매물의 도보시간을 먼저 조회해 주세요.';
-    const first=transitCommute(baseline)?'car':'walking', second=transitCommute(alternative)?'car':'walking';
-    const label='A '+listingModeNames[first]+' → B '+listingModeNames[second];
-    const measurement=(entry,mode)=>mode==='walking'?entry.route:entry.car;
+    if((!baseline.route&&!baseline.car)||(!alternative.route&&!alternative.car))return '두 매물의 통학시간이 확인되면 비교할 수 있어요.';
+    const first=commuteMode(baseline), second=commuteMode(alternative);
+    const name=mode=>mode==='transit'?'대중교통':listingModeNames[mode];
+    const label='A '+name(first)+' → B '+name(second);
+    const measurement=(entry,mode)=>mode==='walking'?entry.route:mode==='transit'?
+      {...entry.car,minutes:transitMinutesFromCar(entry.car.minutes)}:entry.car;
     const diff=commuteTradeoff({...baseline,route:measurement(baseline,first)},
       {...alternative,route:measurement(alternative,second)},days);
     if(diff.minutes===null)return label+' · 자동차 경로 조회 필요';
@@ -302,9 +305,13 @@
       const {room,monthly,route,car}=entry;
       const item=el('li','ws-decision-card');
       const values=el('dl');
-      const travel = transitCommute(entry)
+      const mode=commuteMode(entry);
+      const transitLink=mode!=='walking'&&transitAction(room,destination);
+      const bus=mode==='transit'?el('span','','대중교통 통학시간 '+transitMinutesLabel(car.minutes)+' · 자동차 시간 × 1.5'):null;
+      if(bus&&transitLink)bus.append(' ',transitLink);
+      const travel = mode!=='walking'
         ? [
-            ['편도 버스 통학',transitAction(room,destination)||'매물 위치 확인 필요'],
+            ['편도 버스 통학',bus||transitLink||'매물 위치 확인 필요'],
             ['편도 자동차 통학',car ? '예상 '+car.minutes+'분 · '+number.format(car.distance)+'m' : '조회 필요']
           ]
         : [route ? ['편도 도보 통학',route.minutes+'분 · '+route.name] : ['편도 통학시간','도보시간 조회 필요']];
@@ -482,8 +489,8 @@
       return destination && route?.id!==destination.id ? null : route;
     };
     const entries=new Map(ids.map(id=>{
-      const {room,publicInventory}=store.entry(id);
-      return [id,{room,publicInventory,route:matchingRoute(id,'walking'),car:matchingRoute(id,'car'),
+      const {room,publicInventory,searchMode}=store.entry(id);
+      return [id,{room,publicInventory,searchMode,route:matchingRoute(id,'walking'),car:matchingRoute(id,'car'),
         monthly:window.livingCost?.estimate(room,{publicInventory})}];
     }));
     const itemized=customLivingCost===null && [...entries.values()].every(entry=>Number.isFinite(entry.monthly));

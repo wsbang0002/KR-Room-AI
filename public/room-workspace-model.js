@@ -83,19 +83,22 @@
         const id = idOf(room);
         if (!id) continue;
         next.add(id);
-        const {walkingRoute, ...details} = room;
+        const {walkingRoute,carRoute,...details} = room;
         const snapshot = basic(room);
         const previous = entries.get(id);
         if (previous && (previous.room.lat !== room.lat || previous.room.lng !== room.lng ||
           previous.publicInventory !== isPublic)) for (const cache of Object.values(routes)) cache.delete(id);
-        entries.set(id,{room:{...details,...snapshot},seenAt,publicInventory:isPublic});
+        const searchMode=data.conditions?.maxCommuteMinutes!=null&&carRoute?.status==='success'
+          && ['car','transit'].includes(data.conditions.transportMode) ? data.conditions.transportMode : null;
+        entries.set(id,{room:{...details,...snapshot},seenAt,publicInventory:isPublic,searchMode});
         // A private response can update the current view while the public snapshot keeps its provenance.
         if (isPublic) {
           publicSnapshots.set(id,{room:snapshot,seenAt,publicInventory:true});
           if (favorites.get(id)?.publicInventory || comparison.get(id)) shouldSave = true;
         }
         const place=data.routeDisplayPlace||data.conditions?.destinationPlace;
-        if (walkingRoute && place) recordRoute(room,place,walkingRoute);
+        if (place && walkingRoute?.status==='success') recordRoute(room,place,walkingRoute);
+        if (place && carRoute?.status==='success') recordRoute(room,place,carRoute,'car');
       }
       observed = next;
       for (const id of entries.keys()) if (!next.has(id) && !favorites.has(id) && !comparison.has(id)) {

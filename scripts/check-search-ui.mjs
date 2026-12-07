@@ -54,7 +54,7 @@ async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults,
         if (pathname === '/api/destinations') return send({destinations:[place]});
         if (pathname === '/api/routes/walking' && req.method() === 'POST') return send({
           status:'success',mode:body.mode || 'walking',provider:'tmap',listingId:body.listingId,destinationId:body.destinationId,
-          durationMinutes:body.mode === 'car' ? 4 : minutes[body.listingId],
+          durationMinutes:body.publicOriginId ? 11 : body.mode === 'car' ? 4 : minutes[body.listingId],
           distanceMeters:600,calculatedAt:new Date().toISOString()
         });
       }
@@ -132,6 +132,68 @@ test('examples leave an editable draft; composing Enter, keyCode 229, and Shift+
   assert.equal(await draft(), '');
   await page.click('#editConditions');
   await page.waitForFunction(() => location.hash === '#search' && document.activeElement.id === 'query');
+});
+
+test('structured filters keep edits local until Apply and clarify duplicate regions without losing the draft', async t => {
+  const {page,result,calls}=await openHome(t);
+  await page.click('#directFilters > summary');
+  await page.type('#filterLocation','원주시 무실동');
+  await page.type('[name=maxMonthlyTotal]','42.125');
+  await page.type('[name=maxDeposit]','0');
+  await page.click('.filter-more > summary');
+  await page.click('#filterRoomTypes input[value=ONE_ROOM]');
+  await page.click('#filterRequiredOptions input[value="세탁기"]');
+  assert.deepEqual([calls('conditions').length,calls('search').length],[0,0]);
+  await page.click('#applyFilters');
+  await result('empty');
+  let criteria=calls('search').at(-1).body.confirmedConditions;
+  assert.match(criteria.location,/원주시 무실동$/);
+  assert.deepEqual([criteria.maxMonthlyTotal,criteria.maxDeposit,criteria.roomTypes,criteria.requiredOptions],
+    [42.125,0,['ONE_ROOM'],['세탁기']]);
+
+  await page.click('#directFilters > summary');
+  await page.type('[name=maxRent]','35');
+  await page.click('#applyFilters');
+  await result('empty');
+  assert.equal(calls('conditions').length,1,'editing a confirmed region goes directly to inventory search');
+  assert.equal(calls('search').at(-1).body.confirmedConditions.maxRent,35);
+
+  await page.click('#directFilters > summary');
+  await page.$eval('#filterLocation',field=>{field.value='중앙동';});
+  await page.click('#applyFilters');
+  await page.waitForSelector('#regionChoices button',{visible:true});
+  assert.equal(calls('search').length,2);
+  await page.evaluate(()=>[...document.querySelectorAll('#regionChoices button')].find(b=>b.textContent.includes('원주시')).click());
+  await result('empty');
+  criteria=calls('search').at(-1).body.confirmedConditions;
+  assert.match(criteria.location,/원주시 중앙동$/);
+  assert.deepEqual([criteria.maxMonthlyTotal,criteria.maxRent,criteria.maxDeposit],[42.125,35,0]);
+
+  await page.click('#directFilters > summary');
+  await page.waitForSelector('[name=maxCommuteMinutes]',{visible:true});
+  await page.type('[name=maxCommuteMinutes]','15');
+  await page.click('#applyFilters');
+  await result('empty');
+  criteria=calls('search').at(-1).body.confirmedConditions;
+  assert.deepEqual([criteria.maxCommuteMinutes,criteria.transportMode],[15,'walk']);
+});
+
+test('map walking catalogue loads on expansion and only explicit submission calculates a route', async t => {
+  const place={id:'knu-wonju',name:'강원대학교 원주캠퍼스',verified:true,lat:37.3052,lng:127.9229};
+  const {page,calls}=await openHome(t,{commuteFixture:{place,minutes:{}}});
+  assert.equal(calls('routes/walking').length,0);
+  await page.click('#mapViewButton');
+  await page.waitForSelector('#publicRoute',{visible:true});
+  assert.equal(calls('routes/walking').length,0);
+  await page.click('#publicRoute > summary');
+  await page.waitForFunction(()=>!document.querySelector('#routeOrigin').disabled);
+  assert.deepEqual(calls('routes/walking').map(r=>r.method),['GET']);
+  await page.select('#routeOrigin','station-wonju');
+  await page.select('#routeDestination',place.id);
+  assert.equal(calls('routes/walking').length,1);
+  await page.click('#routeSubmit');
+  await page.waitForFunction(()=>document.querySelector('#routeFeedback').textContent.includes('도보 예상 11분'));
+  assert.deepEqual(calls('routes/walking').map(r=>[r.method,r.body.publicOriginId]),[['GET',undefined],['POST','station-wonju']]);
 });
 
 test('an inventory network failure retains the submitted draft; retry keeps budget through a regional clarification', async t => {

@@ -48,7 +48,7 @@
   function install() {
     if (!loading) {
       loading = import('/property-map-view.js').then(({createPropertyMap}) => {
-        view = createPropertyMap(panel, {onList:close, onSelect:room=>{ selected=room; }});
+        view = createPropertyMap(document.getElementById('mapCanvasHost'), {onList:close, onSelect:room=>{ selected=room; }});
       }).catch(() => {
         loading = null;
         const message = document.createElement('p');
@@ -57,7 +57,7 @@
         message.textContent = '지도를 불러오지 못했어요. 목록에서 매물을 확인할 수 있어요.';
         const back = document.createElement('button');
         back.type = 'button'; back.textContent = '목록 보기'; back.onclick = () => close();
-        panel.replaceChildren(message,back);
+        document.getElementById('mapCanvasHost').replaceChildren(message,back);
       });
     }
     return loading;

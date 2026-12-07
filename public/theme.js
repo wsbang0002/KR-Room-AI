@@ -18,7 +18,7 @@
     const theme = choice || (system.matches ? 'dark' : 'light');
     const dark = theme === 'dark';
     root.dataset.theme = theme;
-    if (themeColor) themeColor.content = dark ? '#111827' : lightThemeColor;
+    if (themeColor) themeColor.content = dark ? '#101318' : lightThemeColor;
     const button = document.getElementById('themeToggle');
     if (!button) return;
     const nextLabel = dark ? '라이트 모드' : '다크 모드';

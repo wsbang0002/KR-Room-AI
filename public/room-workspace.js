@@ -148,10 +148,14 @@
       if (region) item.append(el('span','ws-region',region));
       item.append(el('h2','ws-card-title',room.title));
       const facts = el('dl','ws-facts');
-      for (const [k,v] of [['월 총비용',money(room.total)],['보증금',money(room.deposit)],['도보 통학',route?route.minutes+'분 · '+route.name:'확인 필요']]) {
+      for (const [k,v] of [
+        ['월 총비용',money(room.total)],['보증금',money(room.deposit)],
+        ['도보 통학',route?route.minutes+'분 · '+route.name:'확인 필요']
+      ]) {
         const pair=el('div'); pair.append(el('dt','',k),el('dd','',v)); facts.append(pair);
       }
-      item.append(facts,el('p','ws-muted',note(entry)));
+      item.append(facts,el('p','ws-price-breakdown','월세 '+money(room.rent)+' + 관리비 '+money(room.fee)),
+        el('p','ws-muted',note(entry)));
       item.append(el('p','ws-saved','저장 '+date(store.favorite(id).savedAt)));
       if (room.url) item.append(link('원본 매물 상세 보기 ↗',room.url,true));
       item.append(cardActions(room));list.append(item);
@@ -363,6 +367,11 @@
   function tray() {
     const container=get('compareTray');if(!container)return;
     const ids=store.comparison();
+    const resultLink=get('resultCompare');
+    if(resultLink){
+      resultLink.hidden=!ids.length;
+      resultLink.textContent='비교 '+ids.length+'개';
+    }
     container.hidden = ids.length===0 || location.hash==='#compare';
     container.replaceChildren();
     if(container.hidden)return;
@@ -426,7 +435,8 @@
       }).map(store.entry).filter(Boolean)
     })).filter(group=>group.entries.length);
   }
-  window.roomWorkspace={init,render,cardActions,calculatorListings,isFavorite:id=>!!store.favorite(String(id)),
+  window.roomWorkspace={init,render,cardActions,calculatorListings,
+    comparisonCount:()=>store.comparison().length,isFavorite:id=>!!store.favorite(String(id)),
     observe(data,{publicInventory=false}={}){
       store.observe(data,publicInventory);
       searchPlace=data?.conditions?.destinationPlace?.verified ? data.conditions.destinationPlace : null;

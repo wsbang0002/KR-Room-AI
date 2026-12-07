@@ -62,3 +62,30 @@
   .lc-fields { column-gap:.65rem; }
   .lc-source { grid-template-columns:minmax(0,1fr); }
 }
+
+.lc-title { font-size:clamp(1.5rem,3vw,1.875rem); }
+.lc-intro { margin:.4rem 0 1.1rem; }
+.lc-source-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; font-size:.88rem; }
+.lc-source-actions > a { display:inline-flex; align-items:center; min-height:44px; }
+.lc-listing-summary {
+  display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;
+  gap:10px 30px; padding:14px 0; border-bottom:1px solid var(--line);
+}
+.lc-listing-title { min-width:0; overflow-wrap:anywhere; }
+.lc-listing-title .lc-hint { margin-top:4px; }
+.lc-listing-original { display:inline-flex; align-items:center; min-height:44px; font-size:.86rem; }
+.lc-source-costs { display:flex; flex-wrap:wrap; gap:8px 24px; margin:0; }
+.lc-source-costs dt { color:var(--muted); font-size:.8rem; }
+.lc-source-costs dd { margin:2px 0 0; font-weight:700; font-variant-numeric:tabular-nums; }
+.lc-layout { grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr); gap:clamp(20px,3.5vw,48px); padding-block:20px; }
+.lc-form { gap:1.5rem; }
+.lc-group + .lc-group { border-top:1px solid var(--line); padding-top:.6rem; }
+.lc-group legend { font-size:1.16rem; }
+.lc-total { color:var(--ink); font-size:clamp(1.65rem,3vw,2.25rem); }
+.lc-progress { color:var(--muted); font-size:.82rem; overflow-wrap:anywhere; margin-top:8px; }
+.lc-report { border-radius:var(--radius-lg); }
+@media (max-width:760px) {
+  .lc-layout, .lc-source { grid-template-columns:minmax(0,1fr); }
+  .lc-listing-summary { align-items:flex-start; }
+  .lc-jump { padding-inline:0; text-align:start; }
+}

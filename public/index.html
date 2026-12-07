@@ -3,12 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="preload" as="image" type="image/webp" media="(max-width: 699px)" href="/images/studio-room-mobile.webp" fetchpriority="high">
-  <link rel="preload" as="image" type="image/webp" media="(min-width: 700px)" href="/images/studio-room-small.webp"
-    imagesrcset="/images/studio-room-small.webp 768w, /images/studio-room.webp 1536w"
-    imagesizes="(max-width: 699px) calc(100vw - 40px), (min-width: 1264px) 530px, 45vw" fetchpriority="high">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f7f8fa">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="원하는 동네와 예산을 말하듯 검색하세요. KNU Room AI에서 월세, 관리비, 통학시간과 생활비를 함께 비교할 수 있습니다.">
   <meta property="og:locale" content="ko_KR">
   <meta property="og:type" content="website">
@@ -19,7 +15,7 @@
   <meta property="og:image" content="https://kr-room-ai.vercel.app/images/share-home.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="KNU Room AI 서비스 소개와 AI로 제작한 원룸 인테리어 예시">
+  <meta property="og:image:alt" content="KNU Room AI · 내 예산과 통학시간에 맞는 자취방 찾기">
   <meta name="twitter:card" content="summary_large_image">
   <title>KNU Room AI · 자취방 찾기</title>
   <link rel="icon" type="image/svg+xml" href="/brand.svg">
@@ -67,40 +63,65 @@
     </div>
   </header>
   <main>
-    <section id="search" class="home-hero" data-discovery tabindex="-1" aria-labelledby="heroTitle">
+    <section id="search" class="search-panel" data-discovery tabindex="-1" aria-labelledby="searchTitle">
       <div class="shell">
-        <div class="hero-grid">
-          <div class="hero-copy">
-            <h1 id="heroTitle">좋은 자취방을 찾는 <span>가장 똑똑한 방법.</span></h1>
-            <p class="hero-description">월세부터 관리비, 통학시간, 생활비까지 한 번에 비교하세요.</p>
-            <div class="search-editor">
-              <div class="editor-heading">
-                <label id="queryLabel" for="query">어떤 방을 찾으세요?</label>
-                <button class="reset" id="resetSearch" type="button" hidden>조건 초기화</button>
-              </div>
-              <form id="searchForm">
-                <div class="search-box">
-                  <textarea id="query" rows="2" maxlength="1200" aria-describedby="queryHelp" placeholder="흥업면에서 관리비 포함 50만 원 이하이고 학교까지 도보 15분 이내인 원룸을 찾아줘."></textarea>
-                  <button id="submit" class="search-action" type="submit">
-                    <svg aria-hidden="true" class="home-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
-                    <span id="submitLabel">방 찾기</span>
-                  </button>
-                </div>
-                <p id="queryHelp" class="sr-only">조건을 입력하고 방 찾기를 누르세요. 아래 예시를 선택하면 입력창에서 내용을 바꿀 수 있습니다.</p>
-              </form>
-              <div class="prefill-list" role="group" aria-label="검색어 예시">
-                <button type="button" data-prefill="관리비를 포함해 월 총비용 50만 원 이하인 방을 찾아줘.">월 총비용 50만 원 이하</button>
-                <button type="button" data-prefill="보증금 500만 원 이하인 방을 찾아줘.">보증금 500만 원 이하</button>
-              </div>
-            </div>
+        <h1 id="searchTitle">내 예산과 통학시간에 맞는 자취방 찾기</h1>
+        <p class="search-description">월세와 관리비, 통학시간을 한 번에 비교하세요.</p>
+        <div class="search-editor">
+          <div class="editor-heading">
+            <label id="queryLabel" for="query">어떤 방을 찾으세요?</label>
+            <button class="reset" id="resetSearch" type="button" hidden>조건 초기화</button>
           </div>
-          <figure class="hero-media">
-            <picture>
-              <source media="(max-width: 699px)" type="image/webp" srcset="/images/studio-room-mobile.webp" width="768" height="274">
-              <img src="/images/studio-room-small.webp" srcset="/images/studio-room-small.webp 768w, /images/studio-room.webp 1536w" sizes="(max-width: 699px) calc(100vw - 40px), (min-width: 1264px) 530px, 45vw" width="1536" height="1024" alt="" fetchpriority="high">
-            </picture>
-            <figcaption>원룸 인테리어 예시 · AI 제작 이미지</figcaption>
-          </figure>
+          <form id="searchForm">
+            <div class="search-box">
+              <textarea id="query" rows="2" maxlength="1200" aria-describedby="queryHelp" placeholder="흥업면에서 관리비 포함 50만 원 이하 원룸을 찾아줘."></textarea>
+              <button id="submit" class="search-action" type="submit">
+                <svg aria-hidden="true" class="home-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+                <span id="submitLabel">방 찾기</span>
+              </button>
+            </div>
+            <p id="queryHelp" class="sr-only">조건을 입력하고 방 찾기를 누르세요. 아래 예시를 선택하면 입력창에서 내용을 바꿀 수 있습니다.</p>
+          </form>
+        </div>
+        <div class="search-tools">
+          <div class="prefill-list" role="group" aria-label="검색어 예시">
+            <button type="button" data-prefill="관리비를 포함해 월 총비용 50만 원 이하인 방을 찾아줘.">월 총비용 50만 원 이하</button>
+            <button type="button" data-prefill="보증금 500만 원 이하인 방을 찾아줘.">보증금 500만 원 이하</button>
+          </div>
+          <details id="directFilters" class="direct-filters">
+            <summary>조건 직접 선택</summary>
+            <form id="directFilterForm">
+              <p id="filterHelp" class="muted">조건을 편집한 뒤 ‘조건 적용’을 누르면 검색해요.</p>
+              <div class="filter-fields">
+                <label>지역<input id="filterLocation" name="location" type="text" required maxlength="100" placeholder="원주시 무실동"></label>
+                <label>월세 상한 (만 원)<input name="maxRent" type="number" min="0" max="100000" step="any" inputmode="decimal"></label>
+                <label>월 총비용 상한 (만 원)<input name="maxMonthlyTotal" type="number" min="0" max="100000" step="any" inputmode="decimal"></label>
+                <label>보증금 상한 (만 원)<input name="maxDeposit" type="number" min="0" max="100000" step="any" inputmode="decimal"></label>
+              </div>
+              <details class="filter-more">
+                <summary>통학·방 유형·옵션</summary>
+                <div class="filter-fields">
+                  <label>목적지<input name="destination" type="text" maxlength="100" placeholder="학교·직장·역"></label>
+                  <label>이동수단<select name="transportMode"><option value="">지정 안 함</option><option value="walk">도보</option><option value="car">자동차</option><option value="transit">대중교통</option></select></label>
+                  <label>통학시간 상한 (분)<input name="maxCommuteMinutes" type="number" min="0" max="240" step="1" inputmode="numeric"></label>
+                </div>
+                <fieldset id="filterRoomTypes"><legend>방 유형</legend></fieldset>
+                <fieldset id="filterRequiredOptions"><legend>필수 옵션</legend></fieldset>
+              </details>
+              <div class="filter-actions">
+                <button id="discardFilters" class="choice-button" type="button">편집 취소</button>
+                <button id="applyFilters" class="choice-button" type="submit">조건 적용</button>
+              </div>
+            </form>
+          </details>
+          <details class="region-map home-map">
+            <summary>
+              <svg class="home-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3.5 6.5 5.5-3 6 3 5.5-3v14l-5.5 3-6-3-5.5 3zM9 3.5v14m6-11v14"/></svg>
+              원주 지도에서 동네 찾기
+              <svg class="home-icon detail-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg>
+            </summary>
+            <div id="wonjuMap"></div>
+          </details>
         </div>
         <div class="search-context">
           <div id="conditions" class="condition-list" role="group" aria-label="적용한 검색 조건"></div>
@@ -112,37 +133,17 @@
           <p id="interpretationNote" class="interpretation-note"></p>
           <div id="regionChoices" class="choice-list"></div>
         </div>
-        <details class="region-map home-map">
-          <summary>
-            <svg class="home-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3.5 6.5 5.5-3 6 3 5.5-3v14l-5.5 3-6-3-5.5 3zM9 3.5v14m6-11v14"/></svg>
-            원주 지도에서 동네 찾기
-            <svg class="home-icon detail-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg>
-          </summary>
-          <div id="wonjuMap"></div>
-        </details>
       </div>
     </section>
 
     <div class="shell work-area" data-discovery>
-      <section id="publicRoute" class="public-route" aria-labelledby="publicRouteTitle" hidden>
-        <div class="route-intro">
-          <h2 id="publicRouteTitle">공개 장소 간 도보 경로</h2>
-          <p>출발역과 캠퍼스를 선택하면 두 대표 지점 사이의 도보 거리와 예상 시간을 TMAP에서 조회해요.</p>
-        </div>
-        <form id="publicRouteForm" class="public-route-form">
-          <div class="route-fields">
-            <label for="routeOrigin">출발지<select id="routeOrigin" name="origin" required></select></label>
-            <label for="routeDestination">도착지<select id="routeDestination" name="destination" required></select></label>
-          </div>
-          <button class="route-submit" id="routeSubmit" type="submit">도보 경로 확인</button>
-        </form>
-        <div id="routeFeedback" class="route-result" role="status" aria-live="polite"></div>
-      </section>
-
       <section id="results" tabindex="-1" class="results" data-state="ready" aria-labelledby="resultsTitle">
         <div class="section-heading">
           <div class="result-title-line"><h2 id="resultsTitle">검색 결과</h2><span id="resultCount" hidden></span></div>
-          <a href="#search" id="editConditions" hidden>조건 수정</a>
+          <div class="result-links">
+            <a href="#search" id="editConditions" hidden>조건 수정</a>
+            <a href="#compare" id="resultCompare" hidden></a>
+          </div>
           <p id="resultConditions" hidden></p>
         </div>
         <div class="result-state">
@@ -159,35 +160,53 @@
           </div>
           <p id="collectionFeedback" class="muted" role="status"></p>
         </div>
-        <div id="mapViewTabs" class="map-view-tabs" role="group" aria-label="검색 결과 보기">
-          <button type="button" id="listViewButton" aria-pressed="true" aria-controls="cards">목록 보기</button>
-          <button type="button" id="mapViewButton" aria-pressed="false" aria-controls="map">지도 보기</button>
-        </div>
-        <div id="listingControls" class="listing-controls" hidden>
-          <div class="listing-tools">
-            <label for="listingSort">정렬
-              <select id="listingSort">
-                <option value="recommended">추천순</option>
-                <option value="cost">월 총비용 낮은 순</option>
-                <option value="deposit">보증금 낮은 순</option>
-                <option value="walk">도보시간 짧은 순</option>
-              </select>
-            </label>
-            <details id="listingAmenities" class="amenity-picker">
-              <summary>옵션 필터</summary>
-              <fieldset><legend class="sr-only">모두 갖춘 매물 보기</legend>
-                <label><input type="checkbox" value="세탁기"> 세탁기</label>
-                <label><input type="checkbox" value="에어컨"> 에어컨</label>
-                <label><input type="checkbox" value="냉장고"> 냉장고</label>
-                <label><input type="checkbox" value="엘리베이터"> 엘리베이터</label>
-                <label><input type="checkbox" value="주차"> 주차</label>
-                <label><input type="checkbox" value="반려동물"> 반려동물</label>
-              </fieldset>
-            </details>
+        <div class="results-toolbar">
+          <div id="mapViewTabs" class="map-view-tabs" role="group" aria-label="검색 결과 보기">
+            <button type="button" id="listViewButton" aria-pressed="true" aria-controls="cards">목록 보기</button>
+            <button type="button" id="mapViewButton" aria-pressed="false" aria-controls="map">지도 보기</button>
           </div>
-          <p id="listingViewStatus" role="status" aria-live="polite"></p>
+          <div id="listingControls" class="listing-controls" hidden>
+            <div class="listing-tools">
+              <label for="listingSort">정렬
+                <select id="listingSort">
+                  <option value="recommended">추천순</option>
+                  <option value="cost">월 총비용 낮은 순</option>
+                  <option value="deposit">보증금 낮은 순</option>
+                  <option value="walk">도보시간 짧은 순</option>
+                </select>
+              </label>
+              <details id="listingAmenities" class="amenity-picker">
+                <summary>옵션 필터</summary>
+                <fieldset><legend class="sr-only">모두 갖춘 매물 보기</legend>
+                  <label><input type="checkbox" value="세탁기"> 세탁기</label>
+                  <label><input type="checkbox" value="에어컨"> 에어컨</label>
+                  <label><input type="checkbox" value="냉장고"> 냉장고</label>
+                  <label><input type="checkbox" value="엘리베이터"> 엘리베이터</label>
+                  <label><input type="checkbox" value="주차"> 주차</label>
+                  <label><input type="checkbox" value="반려동물"> 반려동물</label>
+                </fieldset>
+              </details>
+            </div>
+            <p id="listingViewStatus" role="status" aria-live="polite"></p>
+          </div>
         </div>
-        <section id="map" class="property-map" hidden tabindex="-1" aria-label="매물 지도"></section>
+        <section id="map" class="property-map" hidden tabindex="-1" aria-label="매물 지도">
+          <div id="mapCanvasHost"></div>
+          <details id="publicRoute" class="public-route" hidden>
+            <summary>역·캠퍼스 도보 경로</summary>
+            <div class="route-content">
+              <p class="route-caption">출발역과 캠퍼스 대표 지점 사이의 예상 거리를 TMAP으로 조회해요.</p>
+              <form id="publicRouteForm" class="public-route-form">
+                <div class="route-fields">
+                  <label for="routeOrigin">출발지<select id="routeOrigin" name="origin" required></select></label>
+                  <label for="routeDestination">도착지<select id="routeDestination" name="destination" required></select></label>
+                </div>
+                <button class="route-submit" id="routeSubmit" type="submit">도보 경로 확인</button>
+              </form>
+              <div id="routeFeedback" class="route-result" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+        </section>
         <div id="cards" class="listings"></div>
         <h3 id="unknownTitle" class="unknown-title" hidden>조건 확인이 필요한 매물</h3>
         <div id="unknownCards" class="listings"></div>
@@ -234,7 +253,7 @@
           </details>
           <details>
             <summary>자취 생활비 계산기는 어떻게 사용하나요?</summary>
-            <p>‘생활비 계산기’의 ‘계산할 매물’에서 검색 결과나 관심 매물을 선택하면 확인된 월세·관리비·보증금이 채워져요. ‘예시 생활비 채우기’로 빈 공과금·생활비에 예시 금액을 넣고 수정할 수 있어요. 관리비에 포함된 공과금은 한 번만 계산하고, 보증금 등 초기 입주 비용은 월 지출과 구분해요.</p>
+            <p>‘생활비 계산기’의 ‘계산할 매물’에서 검색 결과, 관심 매물 또는 비교에 담은 매물을 선택하면 확인된 월세·관리비·보증금이 채워져요. 각 매물의 ‘생활비 계산’을 누르면 선택한 상태로 열려요. ‘예시 생활비 채우기’로 빈 공과금·생활비를 채울 수 있어요. 관리비에 포함된 공과금은 한 번만 계산하고, 보증금 등 초기 입주 비용은 월 지출과 구분해요.</p>
           </details>
           <details>
             <summary>실제 계약 전 무엇을 확인해야 하나요?</summary>

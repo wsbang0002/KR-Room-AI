@@ -249,10 +249,12 @@
     refs.mainLabel=el('p','lc-main-label','월 총생활비');
     panel.append(title,refs.mainLabel);
     refs.total=el('p','lc-total');refs.status=el('p','lc-report-note');panel.append(refs.total,refs.status);
+    refs.progress=el('p','lc-progress');panel.append(refs.progress);
     const metrics=el('dl','lc-metrics');
-    for(const [k,label] of [['housing','월 주거비'],['living','월 기타 생활비'],['annual','연간 반복 지출'],['initial','초기 필요 현금']])metric(metrics,k,label);
+    for(const [k,label] of [['housing','월 주거비'],['living','월 기타 생활비'],['annual','연간 반복 지출'],
+      ['deposit','보증금'],['initial','초기 필요 현금']])metric(metrics,k,label);
     panel.append(metrics);
-    const chart=el('div','lc-chart');
+    const chart=el('div','lc-chart');refs.chart=chart;
     const ratioLabel=el('label','','월 지출 구성');ratioLabel.htmlFor='lc-mix-meter';
     refs.mix=el('meter','lc-meter');refs.mix.id='lc-mix-meter';refs.mix.min=0;refs.mix.max=100;
     refs.mixText=el('p','lc-chart-note');
@@ -288,10 +290,49 @@
       refs.listing.append(new Option(current.title+' · 불러온 매물',activeKey));
     }
     refs.listing.value=activeKey;
-    refs.findListing.hidden=listingOptions.size>0;
+    refs.findListing.textContent=listingOptions.size ? '매물 더 찾기' : '매물 검색하기';
+    refs.compareLink.hidden=!(window.roomWorkspace?.comparisonCount() > 0);
     refs.listingHelp.textContent=listingOptions.size||current.id
       ? '매물을 선택하면 확인된 월세·관리비·보증금을 채워요.'
       : '방을 검색하거나 관심 매물을 저장하면 여기에서 불러올 수 있어요.';
+    showListingSummary(current,listingOptions.get(activeKey)?.room);
+  }
+
+  function showListingSummary(current, listing) {
+    const summary=refs.listingSummary;
+    summary.hidden=!current.id;
+    summary.replaceChildren();
+    if(!current.id)return;
+    const header=el('div','lc-listing-title');
+    header.append(el('strong','',current.title));
+    const region=listing?.observedRegion || listing?.region || listing?.dong;
+    const observed=dateLabel(listing?.lastSeenAt);
+    const collected=dateLabel(listing?.collectedAt);
+    const timing=observed ? '마지막 관측 '+observed : collected ? '자료 날짜 '+collected : null;
+    const sourceText=[region,listing?.source,timing].filter(Boolean).join(' · ');
+    if(sourceText) header.append(el('p','lc-hint',sourceText));
+    const link=safeLink('원본 매물 보기 ↗',listing?.url,'lc-listing-original');
+    if(link)header.append(link);
+    const costs=el('dl','lc-source-costs');
+    for(const field of listingFields){
+      const details=el('div');
+      const source=current.source[field];
+      details.append(el('dt','',labels[field]),el('dd','',source==null ? '미확인' : money(source)));
+      costs.append(details);
+    }
+    summary.append(header,costs);
+  }
+
+  function progressLabel(room,missing) {
+    const applicable=housingFields.length+livingFields.length-utilities.filter(field=>included(field,room)).length;
+    const groups=[
+      ['주거비',listingFields],['공과금',utilities],['생활비',livingFields]
+    ].flatMap(([name,fields])=>{
+      const tasks=missing.filter(field=>fields.includes(field)).map(field=>labels[field]);
+      return tasks.length ? name+' · '+tasks.join(', ') : [];
+    });
+    const remaining=groups.length ? ' · '+groups.join(' / ') : '';
+    return '월 지출 '+(applicable-missing.length)+'/'+applicable+'개 확인'+remaining;
   }
 
   function refresh(force=false) {
@@ -317,13 +358,22 @@
       }else if(field==='firstRent'&&!Object.hasOwn(room.amounts,field))note='월세와 동일';
       hint.textContent=note;hint.hidden=!note;error.hidden=!invalid;
     }
-    refs.mainLabel.textContent=r.monthly===null&&r.enteredMonthly!==null?'입력한 월 지출 소계':'월 총생활비';
+    refs.mainLabel.textContent=r.monthly===null&&r.enteredMonthly!==null?'현재 월 지출 소계':'월 총생활비';
     refs.total.textContent=money(r.monthly??r.enteredMonthly);
     refs.status.textContent=[
-      r.missing.length ? '월 지출 '+r.missing.length+'개 항목의 금액이 필요해요.' : '',
+      r.missing.length ? '금액이 확인된 항목만 합산했어요.' : '',
       r.exampleCount ? '예시 금액 '+r.exampleCount+'개가 포함된 예상치예요.' : ''
     ].filter(Boolean).join(' ') || '입력한 금액을 기준으로 계산했어요.';
-    for(const [field,output] of Object.entries(refs.outputs))output.textContent=money(r[field]);
+    if(r.enteredMonthly===null)refs.status.textContent='매물을 선택하거나 지출을 입력해 주세요.';
+    refs.progress.textContent=progressLabel(room,r.missing);
+    refs.jump.textContent=r.enteredMonthly===null ? '계산 결과 보기' : refs.mainLabel.textContent+' '+refs.total.textContent+' · 결과 보기';
+    for(const [field,output] of Object.entries(refs.outputs)){
+      const amount=field==='deposit' ? value('deposit',room) : r[field];
+      output.textContent=amount===null ? '—' : money(amount);
+      if(amount===null)output.setAttribute('aria-label','확인 필요');
+      else output.removeAttribute('aria-label');
+    }
+    refs.chart.hidden=r.monthly===null;
     refs.mix.hidden=r.housingShare===null;
     if(r.housingShare!==null)refs.mix.value=r.housingShare;
     refs.mixText.textContent=r.housingShare===null?(r.monthly===0?'월 지출 0원':'월 지출을 입력하면 비중이 표시돼요.'):'주거비 '+r.housingShare+'% · 기타 생활비 '+(100-r.housingShare)+'%';
@@ -345,13 +395,18 @@
     refs.listingHelp=el('p','lc-listing-help');refs.listingHelp.id='lc-listing-help';
     refs.listing.setAttribute('aria-describedby',refs.listingHelp.id);
     refs.findListing=el('a','lc-find-listing','매물 검색하기');refs.findListing.href='#search';
+    refs.compareLink=el('a','','매물 비교로 이동');refs.compareLink.href='#compare';
+    refs.listingSummary=el('section','lc-listing-summary');
+    refs.listingSummary.setAttribute('aria-label','선택한 매물 정보');
     refs.listing.addEventListener('change',()=>{
       const entry=listingOptions.get(refs.listing.value);
       select(entry?.room,entry?.publicInventory===true);
     });
-    source.append(sourceLabel,refs.listing,refs.findListing,refs.listingHelp);
-    const jump=el('button','lc-jump','계산 결과 보기');jump.type='button';
-    jump.addEventListener('click',()=>{refs.summary.focus();refs.summary.scrollIntoView({block:'start'});});
+    const actions=el('div','lc-source-actions');
+    actions.append(refs.findListing,refs.compareLink);
+    source.append(sourceLabel,refs.listing,actions,refs.listingHelp);
+    refs.jump=el('button','lc-jump','계산 결과 보기');refs.jump.type='button';
+    refs.jump.addEventListener('click',()=>{refs.summary.focus();refs.summary.scrollIntoView({block:'start'});});
     const grid=el('div','lc-layout'), form=el('div','lc-form');
     const examples=el('div','lc-examples');
     refs.fillExamples=el('button','lc-example-button','예시 생활비 채우기');
@@ -361,12 +416,13 @@
     exampleHelp.id='lc-example-help';
     refs.fillExamples.setAttribute('aria-describedby',exampleHelp.id);
     examples.append(refs.fillExamples,exampleHelp);
-    form.append(examples,group('월 주거비','금액은 원 단위예요. 관리비에 포함된 항목을 선택하면 한 번만 계산해요.',housingFields),
+    form.append(examples,group('월 주거비','매물의 월세와 관리비를 확인하거나 직접 수정해 주세요.',['rent','fee']),
+      group('공과금 및 통신비','관리비에 포함된 항목을 선택하면 별도로 합산하지 않아요.',utilities),
       group('월 생활비와 예산','지출이 없는 항목은 0을 입력해 주세요.',[...livingFields,'budget']),
       group('초기 입주 비용','보증금과 첫 달 월세는 입주 시점의 필요 현금에 포함해요. 중개보수는 예상 금액을 직접 입력해 주세요.',initialFields));
     refs.summary=report();refs.summary.tabIndex=-1;grid.append(form,refs.summary);
     refs.saved=el('p','lc-saved');refs.live=el('p','sr-only');refs.live.setAttribute('role','status');
-    host.replaceChildren(heading,intro,source,jump,grid,refs.saved,refs.live);
+    host.replaceChildren(heading,intro,source,refs.listingSummary,refs.jump,grid,refs.saved,refs.live);
     window.addEventListener('room-workspace-change',syncListingOptions);
     syncListingOptions();refresh();
   }

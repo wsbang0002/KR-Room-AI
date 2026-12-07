@@ -157,16 +157,23 @@ async function readPublicationState() {
 }
 
 function syncRouteAccess() {
-  if (!walkingEnabled || !canUseRoutes()) {
+  const section = byId('publicRoute');
+  const available = walkingEnabled && canUseRoutes();
+  section.hidden = !available;
+  if (!available) {
     routeAccess?.abort();
     routeAccess = null;
-    byId('publicRoute').hidden = true;
+    section.open = false;
     byId('routeFeedback').textContent = '';
-  } else if (!routeAccess) {
+  } else if (section.open && !routeAccess) {
     routeAccess = new AbortController();
-    setupPublicRoute(routeAccess.signal);
+    const controller = routeAccess;
+    setupPublicRoute(controller.signal).then(ready => {
+      if (!ready && routeAccess === controller) routeAccess = null;
+    });
   }
 }
+byId('publicRoute').addEventListener('toggle',syncRouteAccess);
 
 async function setupPublicRoute(signal) {
   const section = byId('publicRoute');
@@ -186,7 +193,7 @@ async function setupPublicRoute(signal) {
   } catch {
     if (signal.aborted) return;
     feedback.textContent = '공개 출발지와 목적지 목록을 불러오지 못했어요.';
-    return;
+    return false;
   }
   origin.replaceChildren(selectOption('', '출발지 선택'), ...locations.origins.map(placeOption));
   destination.replaceChildren(selectOption('', '먼저 출발지를 선택하세요'));
@@ -226,6 +233,7 @@ async function setupPublicRoute(signal) {
       if (!signal.aborted) { origin.disabled = false; destination.disabled = false; submit.disabled = false; }
     }
   }, {signal});
+  return true;
 }
 
 const login = startSearchLogin((value, reason, collectionAllowed) => {
@@ -263,6 +271,7 @@ const initialStatus = Promise.all([readPublicationState(), login.initial]).then(
 
 function showBusy(busy) {
   form.setAttribute('aria-busy', String(busy));
+  byId('applyFilters').disabled = busy;
   byId('submit').disabled = busy;
   byId('submitLabel').textContent = busy ? '확인 중' : initialSubmitLabel;
 }
@@ -538,8 +547,6 @@ function listingCard(room, conditions, unknown, onWalkChange) {
       globalThis.roomWorkspace?.recordRoute?.(room, place, route);
     }));
   }
-  card.append(travel);
-
   const information = element('div', 'listing-summary');
   const usableAddress = room.address && room.address !== '주소 미확인' ? room.address : room.dong;
   const region = room.observedRegion || room.region;
@@ -547,9 +554,11 @@ function listingCard(room, conditions, unknown, onWalkChange) {
   const location = address || [region, '상세 주소 미확인'].filter(Boolean).join(' · ');
   const roomType = roomTypes[room.roomType] || (room.roomType === '미확인' ? null : room.roomType);
   const area = Number.isFinite(room.areaM2) && room.areaM2 > 0 ? number.format(room.areaM2) + '㎡' : null;
+  const floor = Number.isInteger(room.floor) ? number.format(room.floor) + '층'
+    : typeof room.floor === 'string' && room.floor !== '미확인' ? room.floor.trim() : null;
   information.append(element('h3', 'listing-title', room.title || '제목 미확인 매물'),
     element('p', 'listing-place', location),
-    element('p', 'listing-facts', [roomType || '방 유형 미확인', area, maps && room.approximate !== false ? '대략적 위치' : null].filter(Boolean).join(' · ')));
+    element('p', 'listing-facts', [roomType || '방 유형 미확인', area, floor, maps && room.approximate !== false ? '대략적 위치' : null].filter(Boolean).join(' · ')));
   if (unknown && room.missingConditions?.length) {
     information.append(element('p', 'listing-missing', '확인할 조건 · ' + room.missingConditions.join(', ')));
   }
@@ -557,7 +566,7 @@ function listingCard(room, conditions, unknown, onWalkChange) {
     const options = room.options.filter(option => typeof option === 'string' && option.trim());
     if (options.length) information.append(element('p', 'listing-options', '옵션 · ' + options.join(', ')));
   }
-  card.append(information);
+  card.append(information, travel);
 
   const footer = element('div', 'listing-footer');
   const record = element('details', 'listing-detail listing-record');
@@ -634,6 +643,8 @@ async function loadListings(query, turn, conditions, destinationId, allowCollect
   byId('results').dataset.state = summary.state;
   const mobility = mobilityNote(c);
   resultStatus.textContent = [summary.text, mobility].filter(Boolean).join(' ');
+  const coverageNotice = data.coverage?.stale || ['partial','unknown-region'].includes(data.coverage?.state);
+  resultStatus.dataset.compact = String(!mobility && !coverageNotice);
   showConditions(c);
   observeResults(data);
   paintListingCards(data);
@@ -773,6 +784,96 @@ for (const preset of document.querySelectorAll('button[data-prefill]')) {
     input.setSelectionRange(input.value.length, input.value.length);
   });
 }
+
+const directFilters=byId('directFilters');
+const directForm=byId('directFilterForm');
+const filterNumbers=['maxRent','maxMonthlyTotal','maxDeposit','maxCommuteMinutes'];
+for (const [id,name,options] of [
+  ['filterRoomTypes','roomTypes',Object.entries(roomTypes)],
+  ['filterRequiredOptions','requiredOptions',[...byId('listingAmenities').querySelectorAll('input')].map(field=>[field.value,field.value])]
+]) {
+  const group=byId(id);
+  for (const [value,title] of options) {
+    const label=element('label');
+    const checkbox=element('input');
+    Object.assign(checkbox,{type:'checkbox',name,value});
+    label.append(checkbox,title);
+    group.append(label);
+  }
+}
+
+function populateDirectFilters() {
+  const criteria=copySearchConditions(currentConditions());
+  for (const name of ['location','destination','transportMode',...filterNumbers]) {
+    directForm.elements.namedItem(name).value=criteria[name] ?? '';
+  }
+  for (const field of directForm.querySelectorAll('input[type=checkbox]')) {
+    field.checked=criteria[field.name].includes(field.value);
+  }
+}
+directFilters.querySelector('summary').addEventListener('click',()=>{
+  if (!directFilters.open) populateDirectFilters();
+});
+byId('discardFilters').addEventListener('click',()=>{
+  directFilters.open=false;
+  directFilters.querySelector('summary').focus();
+});
+
+directForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if (active) return;
+  const values=new FormData(directForm);
+  const region=String(values.get('location')).trim();
+  if (!region) {
+    byId('filterLocation').focus();
+    return;
+  }
+  const previous=copySearchConditions(currentConditions());
+  const draft={...previous,location:null,destination:String(values.get('destination')).trim()||null,
+    transportMode:values.get('transportMode')||null,
+    roomTypes:values.getAll('roomTypes'),requiredOptions:values.getAll('requiredOptions')};
+  for (const field of filterNumbers) {
+    draft[field]=values.get(field)==='' ? null : Number(values.get(field));
+  }
+  if (draft.maxCommuteMinutes !== null && !draft.transportMode) draft.transportMode='walk';
+  const previousPlace=selectedPlace || lastResults?.conditions.destinationPlace;
+  const destinationId=draft.destination && draft.destination===previousPlace?.name ? previousPlace.id : undefined;
+  dismissUndo();
+  const turn=startRequest();
+  try {
+    if (region===previous.location) draft.location=previous.location;
+    else {
+      // A previous-condition payload makes this a deterministic region edit in the existing endpoint.
+      const resolved=await request('/api/conditions',{query:region,previous:draft},active.signal);
+      if (turn!==revision) return;
+      if (resolved.kind==='region' && resolved.state==='clarify') {
+        directFilters.open=false;
+        byId('interpretationNote').textContent='';
+        displayQuestion(resolved,draft,region,turn);
+        return;
+      }
+      if (!resolved.conditions?.location) throw new Error('검색할 시·군·구와 동 이름을 확인해 주세요.');
+      draft.location=resolved.conditions.location;
+    }
+    currentQuestion=pending=pendingBase=null;
+    queryBeforeClarification='';
+    selectedPlace=destinationId ? previousPlace : null;
+    confirmed=draft;
+    choices.replaceChildren();
+    byId('interpretationNote').textContent='';
+    conversation.textContent='';
+    showConditions(confirmed);
+    const result=await loadListings(draft.location,turn,draft,destinationId);
+    if (turn===revision && (result==='results'||result==='empty'||currentQuestion)) {
+      const restoreFocus=directFilters.contains(document.activeElement) || document.activeElement===document.body;
+      directFilters.open=false;
+      if (restoreFocus && !currentQuestion) byId('results').focus({preventScroll:true});
+    }
+  } catch(error) {
+    handleFailure(error,turn);
+  } finally {finishRequest(turn);}
+});
+
 byId('editConditions').addEventListener('click', event => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   const focusQuery = () => requestAnimationFrame(() => {
@@ -790,6 +891,7 @@ input.addEventListener('keydown', event => {
   }
 });
 function clearSearch() {
+  directFilters.open=false;
   emptyCollection.clear();
   dismissUndo();
   currentQuestion = null;
@@ -872,7 +974,7 @@ function setupNavigation() {
     } else globalThis.propertyMap?.close();
     markCurrent(id === 'results' ? 'search' : id);
     // On a hidden route the browser initially has no element to scroll to.
-    const target = visibleTool || byId(id);
+    const target = visibleTool || byId(id === 'map' ? 'results' : id);
     if (target && location.hash && (visibleTool || id === 'map' || moveFocus)) {
       target.scrollIntoView({block:'start'});
       if (moveFocus) target.focus({preventScroll:true});

@@ -106,7 +106,9 @@ async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults,
 test('examples leave an editable draft; composing Enter, keyCode 229, and Shift+Enter do not submit', async t => {
   const {page, draft, type, result, calls} = await openHome(t);
   const buttons = await page.$$('button[data-prefill]');
-  assert.equal(buttons.length, 4);
+  assert.deepEqual(await page.$$eval('button[data-prefill]', presets=>presets.map(preset=>preset.textContent)), [
+    '월 총비용 50만 원 이하', '보증금 500만 원 이하'
+  ]);
   for (const button of buttons) {
     const text = await button.evaluate(node => node.dataset.prefill);
     await button.click();

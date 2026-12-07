@@ -410,7 +410,23 @@
     render();
     if(store.issue())notify('');
   }
-  window.roomWorkspace={init,render,cardActions,isFavorite:id=>!!store.favorite(String(id)),
+  function calculatorListings() {
+    const groups = [
+      ['검색 결과',store.searchResults()],
+      ['관심 매물',store.favorites()],
+      ['비교에 담은 매물',store.comparison()]
+    ];
+    const shown = new Set();
+    return groups.map(([label,ids])=>({
+      label,
+      entries:ids.filter(id=>{
+        if(shown.has(id))return false;
+        shown.add(id);
+        return true;
+      }).map(store.entry).filter(Boolean)
+    })).filter(group=>group.entries.length);
+  }
+  window.roomWorkspace={init,render,cardActions,calculatorListings,isFavorite:id=>!!store.favorite(String(id)),
     observe(data,{publicInventory=false}={}){
       store.observe(data,publicInventory);
       searchPlace=data?.conditions?.destinationPlace?.verified ? data.conditions.destinationPlace : null;

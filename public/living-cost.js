@@ -24,6 +24,7 @@
   let state = empty(), host, refs, noticeTimer, storageOK = true;
   const drafts = new Map();
   const privateRooms = new Map();
+  const listingOptions = new Map();
   let privateSelection = null;
 
   function parseAmount(text) {
@@ -168,13 +169,13 @@
     } else {
       state.selected=null;
     }
-    save();refresh(true);broadcast();
+    save();syncListingOptions();refresh(true);broadcast();
   }
   function clearPrivate() {
     if (!privateRooms.size) return;
     for (const room of privateRooms.values()) for (const field of roomFields) drafts.delete(draftId(field,room));
     privateRooms.clear();privateSelection=null;
-    refresh(true);broadcast();
+    syncListingOptions();refresh(true);broadcast();
   }
 
   function el(tag,cls,text) {
@@ -235,11 +236,41 @@
     refs.budgetText=el('p','lc-chart-note');chart.append(budgetLabel,refs.budgetMeter,refs.budgetText);
     panel.append(chart);return panel;
   }
+
+  function listingKey(id, isPublic) { return (isPublic ? 'public:' : 'private:') + id; }
+
+  function syncListingOptions() {
+    if(!refs)return;
+    const current=selected();
+    const activeKey=current.id ? listingKey(current.id,!current.private) : '';
+    const groups=window.roomWorkspace?.calculatorListings() ?? [];
+    listingOptions.clear();
+    refs.listing.replaceChildren(new Option('직접 입력',''));
+    for(const {label,entries} of groups){
+      const group=el('optgroup');
+      group.label=label;
+      for(const entry of entries){
+        const {room,publicInventory}=entry;
+        const key=listingKey(room.id,publicInventory);
+        const rent=fromManwon(room.rent);
+        group.append(new Option(room.title+(rent===null ? '' : ' · 월세 '+money(rent)),key));
+        listingOptions.set(key,entry);
+      }
+      refs.listing.append(group);
+    }
+    if(activeKey&&!listingOptions.has(activeKey)){
+      refs.listing.append(new Option(current.title+' · 불러온 매물',activeKey));
+    }
+    refs.listing.value=activeKey;
+    refs.findListing.hidden=listingOptions.size>0;
+    refs.listingHelp.textContent=listingOptions.size||current.id
+      ? '매물을 선택하면 확인된 월세·관리비·보증금을 채워요.'
+      : '방을 검색하거나 관심 매물을 저장하면 여기에서 불러올 수 있어요.';
+  }
+
   function refresh(force=false) {
     if(!host)return;
     const room=selected(), r=calculate(room);
-    refs.source.textContent=room.id ? room.title : '직접 입력';
-    refs.manual.hidden=!room.id;
     for(const [field,{input,hint,error,check}] of Object.entries(refs.fields)){
       const raw=drafts.get(draftId(field,room)), amount=value(field,room), covered=utilities.includes(field)&&included(field,room);
       if(force||document.activeElement!==input)input.value=raw??(amount===null?'':format.format(amount));
@@ -277,9 +308,16 @@
     host=container;refs={fields:{},outputs:{}};
     const heading=el('h1','lc-title','자취 생활비 계산기');heading.id='living-cost-title';
     const intro=el('p','lc-intro','매달 쓰는 돈과 입주 때 필요한 현금을 따로 계산해 보세요.');
-    const source=el('div','lc-source');source.append(el('span','','계산할 매물'));
-    refs.source=el('strong');refs.manual=el('button','lc-manual','직접 입력으로 전환');refs.manual.type='button';
-    refs.manual.addEventListener('click',()=>{select(null);refs.fields.rent.input.focus();});source.append(refs.source,refs.manual);
+    const source=el('div','lc-source'), sourceLabel=el('label','','계산할 매물');
+    refs.listing=el('select');refs.listing.id='lc-listing';sourceLabel.htmlFor=refs.listing.id;
+    refs.listingHelp=el('p','lc-listing-help');refs.listingHelp.id='lc-listing-help';
+    refs.listing.setAttribute('aria-describedby',refs.listingHelp.id);
+    refs.findListing=el('a','lc-find-listing','매물 검색하기');refs.findListing.href='#search';
+    refs.listing.addEventListener('change',()=>{
+      const entry=listingOptions.get(refs.listing.value);
+      select(entry?.room,entry?.publicInventory===true);
+    });
+    source.append(sourceLabel,refs.listing,refs.findListing,refs.listingHelp);
     const jump=el('button','lc-jump','계산 결과 보기');jump.type='button';
     jump.addEventListener('click',()=>{refs.summary.focus();refs.summary.scrollIntoView({block:'start'});});
     const grid=el('div','lc-layout'), form=el('div','lc-form');
@@ -288,7 +326,9 @@
       group('초기 입주 비용','보증금과 첫 달 월세는 입주 시점의 필요 현금에 포함해요. 중개보수는 예상 금액을 직접 입력해 주세요.',initialFields));
     refs.summary=report();refs.summary.tabIndex=-1;grid.append(form,refs.summary);
     refs.saved=el('p','lc-saved');refs.live=el('p','sr-only');refs.live.setAttribute('role','status');
-    host.replaceChildren(heading,intro,source,jump,grid,refs.saved,refs.live);refresh();
+    host.replaceChildren(heading,intro,source,jump,grid,refs.saved,refs.live);
+    window.addEventListener('room-workspace-change',syncListingOptions);
+    syncListingOptions();refresh();
   }
   function open(room,{publicInventory=false}={}) {
     select(room,publicInventory===true);

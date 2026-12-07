@@ -245,6 +245,7 @@ test('guest and reader saves survive a private operator result for the same ID a
   await page.click('#logout-button');
   await page.waitForSelector('#logout-button',{hidden:true});
   assert.equal(await page.$eval('#lc-rent',input => input.value),'410,000');
+  assert.doesNotMatch(await page.$eval('#lc-listing',select=>select.textContent),/내부 자료|내부 매물/);
   await page.evaluate(() => { location.hash = 'favorites'; });
   await page.reload({waitUntil:'networkidle0'});
   const favorites = await page.$$eval('.ws-favorites > li',items => items.map(item => item.textContent));
@@ -255,6 +256,51 @@ test('guest and reader saves survive a private operator result for the same ID a
   await page.waitForSelector('.ws-table',{visible:true});
   assert.equal(await page.$$eval('.ws-col-title',titles => titles.length),2);
   assert.equal(calls('search').length,3);
+});
+
+test('calculator imports recent and saved listings without fetching data or replacing personal inputs',async t=>{
+  const first={id:'terrace',title:'테라스 원룸',rent:33,fee:5,total:38,deposit:300};
+  const second={id:'studio',title:'무실동 원룸',rent:45,fee:null,total:null,deposit:500};
+  const {page,type,result,calls}=await openHome(t,{searchResults:()=>[first,second]});
+  const input=field=>page.$eval('#lc-'+field,node=>node.value);
+  const enter=(field,value)=>page.$eval('#lc-'+field,(node,value)=>{
+    node.value=value;node.dispatchEvent(new InputEvent('input',{bubbles:true}));
+  },value);
+  const groups=()=>page.$$eval('#lc-listing optgroup',nodes=>nodes.map(node=>[node.label,node.childElementCount]));
+  const navigate=async id=>{
+    await page.evaluate(id=>location.hash=id,id);
+    await page.waitForSelector('#'+id,{visible:true});
+  };
+
+  await navigate('calculator');
+  await page.waitForSelector('.lc-find-listing',{visible:true});
+  assert.equal(await input('rent'),'');
+  await enter('food','270000');
+  await enter('budget','950000');
+  await page.click('.lc-find-listing');
+  await type(search);
+  await page.click('#submit');
+  await result('results');
+  await page.click('#cards button[data-ws-id="terrace"][data-ws-action="favorite"]');
+  await navigate('calculator');
+  assert.deepEqual(await groups(),[['검색 결과',2]]);
+  assert.equal(await input('rent'),'');
+  await page.select('#lc-listing','public:terrace');
+  const amounts=()=>Promise.all(['rent','fee','deposit','firstRent','food','budget'].map(input));
+  assert.deepEqual(await amounts(),['330,000','50,000','3,000,000','330,000','270,000','950,000']);
+  await page.select('#lc-listing','public:studio');
+  assert.deepEqual(await amounts(),['450,000','','5,000,000','450,000','270,000','950,000']);
+  assert.match(await page.$eval('#lc-fee-hint',node=>node.textContent),/미확인/);
+  await page.reload({waitUntil:'networkidle0'});
+  await page.waitForSelector('#lc-listing',{visible:true});
+  assert.deepEqual(await groups(),[['관심 매물',1]]);
+  assert.equal(await input('rent'),'450,000');
+  await page.select('#lc-listing','public:terrace');
+  assert.deepEqual(await amounts(),['330,000','50,000','3,000,000','330,000','270,000','950,000']);
+  await page.select('#lc-listing','');
+  assert.deepEqual(await amounts(),['','','','','270,000','950,000']);
+  assert.deepEqual([calls('conditions').length,calls('search').length,calls('routes/walking').length],[1,1,0]);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),true);
 });
 
 test('guests can obtain routes and compare recurring costs against yearly round-trip time',async t=>{

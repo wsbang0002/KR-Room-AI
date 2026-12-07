@@ -151,7 +151,8 @@
       const times=Array.from(routes.values(),r=>r.expires-now());
       return times.length?Math.min(...times):null;
     }
-    return {expiresIn,entry:id=>entries.get(id),favorite:id=>favorites.get(id), favorites:()=>Array.from(favorites.keys()),
+    return {expiresIn,entry:id=>entries.get(id),searchResults:()=>Array.from(observed),
+      favorite:id=>favorites.get(id), favorites:()=>Array.from(favorites.keys()),
       comparison:()=>Array.from(comparison.keys()),observed:id=>observed.has(id),issue:()=>storageIssue,addFavorite,addCompare,
       removeFavorite(id){ if(favorites.delete(id)) save(); },
       removeCompare(id){ if(comparison.delete(id)) save(); },

@@ -3,9 +3,9 @@ import {jobInventory,loadRegionInventory,publicListing,regionalSummary} from '..
 import {buildConditions} from '../lib/conditions.js';
 import {analyzeSearch} from '../lib/gemini.js';
 import {recommend} from '../lib/recommend.js';
-import {curatedCampusChoices,getDestination,identifyDestination} from '../lib/destinations.js';
+import {curatedCampusChoices,defaultCommuteDestination,getDestination,identifyDestination} from '../lib/destinations.js';
 import {resolveLocation} from '../lib/regions.js';
-import {walkingRoute,walkingSettings,validWalkingPoint} from '../lib/walking.js';
+import {cachedListingWalks,walkingRoute,walkingSettings,validWalkingPoint} from '../lib/walking.js';
 import {collectionStatus} from '../lib/collection.js';
 import {readerAccess,endpoint,HttpError,inventoryReader,publicSavedListings,requireCollector} from '../lib/security.js';
 async function searchDestination(id,name,options){
@@ -133,12 +133,23 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
  }
  const coverage=regionalSummary(loaded,conditions.location);
  const ranked=await rankWithWalking(loaded.items,conditions,selection,options,{snapshot:false,publicVisitor:!reader},calculateRoute);
+ // A suggested campus only displays a known route. It is never an implicit search criterion.
+ const routeDisplayPlace=place||(!selection.explicit&&/(?:^|\s)원주시(?:\s|$)/u.test(conditions.location)
+  ? defaultCommuteDestination:null);
+ if(routeDisplayPlace&&(ranked.walking.status==='not-requested'||ranked.walking.status==='calculated')){
+  const rooms=[...ranked.results,...ranked.unverified].filter(room=>!room.walkingRoute);
+  const cached=await cachedListingWalks(rooms,routeDisplayPlace,options);
+  for(const room of rooms){
+   const route=cached.get(room.id);
+   if(route)room.walkingRoute=route;
+  }
+ }
  if(!reader?.canCollect){
   ranked.results=ranked.results.map(publicListing);
   ranked.unverified=ranked.unverified.map(publicListing);
  }
  const pendingRoute=ranked.unverified.some(item=>item.missingConditions.includes('이동시간'));
  const publicInventory=!reader?.canCollect&&(sharingEnabled||env.DATA_RIGHTS_REVIEWED==='true');
- return {status:200,data:{mode:'real',...parsed,ai:undefined,publicInventory,dataSource:loaded.source,coverage,conditions,count:loaded.items.length,nearCampusVerifiedCount:loaded.items.filter(x=>x.nearCampusVerified).length,...ranked,collectionNeeded:!ranked.results.length&&!pendingRoute&&['available','empty'].includes(coverage.state),notice:loaded.notice}};
+ return {status:200,data:{mode:'real',...parsed,ai:undefined,publicInventory,dataSource:loaded.source,coverage,conditions,routeDisplayPlace,count:loaded.items.length,nearCampusVerifiedCount:loaded.items.filter(x=>x.nearCampusVerified).length,...ranked,collectionNeeded:!ranked.results.length&&!pendingRoute&&['available','empty'].includes(coverage.state),notice:loaded.notice}};
 }
 export default endpoint('POST',(req,res,env)=>handleSearch(req.body,{req,env}));

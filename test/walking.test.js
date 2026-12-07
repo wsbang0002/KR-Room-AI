@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FakeRedis} from '../test-support/fake-redis.js';
 import {walkingRoute,walkingSettings,walkingUsage,RESERVE_WALK,FINISH_WALK} from '../lib/walking.js';
+import {handleSearch} from '../api/search.js';
+import {listingOrigin} from '../lib/core.js';
+import {defaultCommuteDestination} from '../lib/destinations.js';
+import {saveListings} from '../lib/listing-store.js';
 
 class WalkingStore extends FakeRedis {
  constructor(){super();this.active=new Set();}
@@ -132,6 +136,9 @@ test('permitted walking cache expires within 23 hours and coordinates/accuracy m
  opts.store.now+=300000;
  const second=await get();
  assert.equal(second.cacheHit,true);
+ assert.equal(second.timeOnly,true);
+ assert.equal(second.durationMinutes,12);
+ assert.equal(second.distanceMeters,undefined);
  assert.equal(first.calculatedAt,second.calculatedAt);
  assert.equal(calls,1);
  assert.equal((await get({...room,lng:room.lng+0.000001})).cacheHit,false);
@@ -144,8 +151,38 @@ test('permitted walking cache expires within 23 hours and coordinates/accuracy m
  opts.store.now+=23*3600000;
  assert.equal((await get()).cacheHit,false);
  assert.equal(calls,6);
- const datum=[...opts.store.data.values()].find(x=>typeof x==='string'&&x.includes('distanceMeters'));
- assert.ok(datum&&!datum.includes('coordinates":[['));
+ const datum=[...opts.store.data.values()].find(x=>typeof x==='string'&&x.includes('durationMinutes'));
+ assert.ok(datum);
+ assert.doesNotMatch(datum,/distanceMeters|durationSeconds|geometry/);
+});
+
+test('ordinary Wonju searches display known campus minutes without requesting or renewing a route',async()=>{
+ const opts=fixture(async()=>Response.json(summary(700,480)));
+ const env={...opts.env,PUBLIC_SAVED_LISTINGS:'true',TMAP_ROUTE_CACHE_ALLOWED:'true'};
+ const region='강원특별자치도 원주시 단계동';
+ const listing={id:room.id,lat:room.lat,lng:room.lng,title:'단계동 원룸',region,
+  rent:30,fee:5,priceType:'월세',roomType:'원룸'};
+ await saveListings(opts.store,[listing],region);
+ await walkingRoute({...listing,...listingOrigin(listing)},defaultCommuteDestination,{...opts,env});
+ const unexpected=()=>assert.fail('saved search must not call a provider');
+ const search=async()=>{
+  const response=await handleSearch({query:'원주시 단계동 원룸'},{...opts,req:{headers:{}},env,
+   fetcher:unexpected,calculateRoute:unexpected});
+  assert.equal(response.status,200);
+  assert.equal(response.data.conditions.destinationPlace,null);
+  assert.equal(response.data.routeDisplayPlace.id,defaultCommuteDestination.id);
+  assert.equal(response.data.walking.selectedCount,0);
+  assert.equal(response.data.results.length,1);
+  return response.data.results[0].walkingRoute;
+ };
+ opts.store.now+=22*3600000;
+ const saved=await search();
+ assert.equal(saved?.durationMinutes,8);
+ assert.equal(saved.cacheHit,true);
+ assert.equal(saved.distanceMeters,undefined);
+ opts.store.now+=3600000;
+ assert.equal(await search(),null);
+ assert.equal(opts.store.calls.filter(args=>args[1]===RESERVE_WALK).length,1);
 });
 
 test('concurrent requests for the same walk share one in-flight result with no persistence',async()=>{
@@ -287,7 +324,7 @@ test('a listing card uses the requested provider API, coordinates and units inde
  }
  assert.equal((await handleWalking(ids,options)).cacheHit,true);
  assert.deepEqual(endpointCalls,['/tmap/routes/pedestrian','/tmap/routes','/transit/routes/sub']);
- const savedRoutes=[...options.store.data.values()].filter(value=>typeof value==='string'&&value.includes('"durationSeconds"')).map(value=>JSON.parse(value));
+ const savedRoutes=[...options.store.data.values()].filter(value=>typeof value==='string'&&value.includes('"durationMinutes"')).map(value=>JSON.parse(value));
  assert.deepEqual(savedRoutes.map(route=>route.mode),['walking']);
 });
 

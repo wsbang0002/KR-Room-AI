@@ -1,7 +1,8 @@
 function measuredRoute(route, mode = 'walking') {
   if (route?.status !== 'success' || route.mode !== mode) return false;
+  const savedTime = mode==='walking' && route.cacheHit===true && route.timeOnly===true && route.validation==='verified';
   return route.provider === 'tmap' && Number.isFinite(route.durationMinutes) && route.durationMinutes >= 0 &&
-    Number.isFinite(route.distanceMeters) && route.distanceMeters >= 0;
+    (savedTime || (Number.isFinite(route.distanceMeters) && route.distanceMeters >= 0));
 }
 
 function walkingIssue(reason) {
@@ -83,12 +84,14 @@ function placeFinder({labelText, submitText, initialName = '', signal, onSelect,
 }
 
 const listingModeNames = {walking:'도보', bus:'버스', car:'자동차'};
+const walkingCommuteLimit = 10;
+const savedWalkingLifetime = 23 * 60 * 60 * 1000;
 
 function listingTransitUrl(room, place) {
   if (!place?.verified || !validPoint(room) || !validPoint(place)) return null;
   return 'https://map.kakao.com/link/by/traffic/' +
     encodeURIComponent('매물') + ',' + room.lat + ',' + room.lng + '/' +
-    encodeURIComponent('목적지') + ',' + place.lat + ',' + place.lng;
+    encodeURIComponent(place.name || '목적지') + ',' + place.lat + ',' + place.lng;
 }
 
 function listingRouteIssue(mode, reason) {
@@ -132,8 +135,25 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
   let current;
   let busyMode;
   let picker;
+  let walkExpiry;
   let campusError = '';
-  signal.addEventListener('abort', () => current?.abort(), {once:true});
+  signal.addEventListener('abort', () => {
+    current?.abort();
+    clearTimeout(walkExpiry);
+  }, {once:true});
+
+  function scheduleWalkExpiry() {
+    clearTimeout(walkExpiry);
+    const route = routes.walking;
+    if (route?.cacheHit !== true || !measuredRoute(route)) return;
+    const age = Date.parse(route.serverTime) - Date.parse(route.calculatedAt);
+    const remaining = Number.isFinite(age) ? Math.max(0, savedWalkingLifetime - Math.max(0, age)) : 0;
+    walkExpiry = setTimeout(() => {
+      routes.walking = null;
+      render();
+      onWalkChange?.(place, null);
+    }, remaining);
+  }
 
   function enabled(mode) {
     if (mode === 'walking') return walkingEnabled === true;
@@ -147,7 +167,10 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
 
   function choosePlace(target) {
     const changed = target.id !== place?.id;
-    if (changed) routes = {};
+    if (changed) {
+      routes = {};
+      clearTimeout(walkExpiry);
+    }
     campusError = '';
     place = target;
     onDestination(place);
@@ -179,7 +202,8 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
         route.destinationId === place.id;
       if (measured) {
         const result = element('div', 'listing-travel-result');
-        result.append(element('span', '', '예상 ' + route.durationMinutes + '분 · ' + number.format(route.distanceMeters) + 'm'));
+        const distance=Number.isFinite(route.distanceMeters)?' · '+number.format(route.distanceMeters)+'m':'';
+        result.append(element('span', '', '예상 ' + route.durationMinutes + '분' + distance));
         const limit = conditions.maxCommuteMinutes;
         const filter = mode === 'walking' && conditions.transportMode === 'walk' &&
           place.id === searchPlace?.id && Number.isFinite(limit)
@@ -253,6 +277,7 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
       const route = await request('/api/routes/walking',payload,operation.signal);
       if (operation.signal.aborted) return;
       routes[mode] = route;
+      if (mode === 'walking') scheduleWalkExpiry();
       if (route.reason === 'unauthorized') authFailure({status:401});
     } catch (error) {
       if (!operation.signal.aborted) {
@@ -273,5 +298,6 @@ function listingWalk(room, conditions, signal, onDestination, onWalkChange, onCa
     }
   }
   render();
+  scheduleWalkExpiry();
   return panel;
 }

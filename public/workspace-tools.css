@@ -118,6 +118,8 @@
   background: var(--surface);
 }
 .ws-tradeoff { overflow-wrap: anywhere; font-size: .94rem; }
+.ws-annual-commute { margin: 5px 0 8px; font-size: clamp(1rem, 2vw, 1.2rem); font-weight: 700; color: var(--link); overflow-wrap: anywhere; }
+.ws-decision-card a.ws-transit-link { display: inline-flex; align-items: center; min-height: 44px; }
 .ws-route-compare > button, .ws-route-compare > form { margin-top: 8px; }
 .ws-route-requests { display: grid; gap: 8px; padding: 0; margin: 12px 0 0; list-style: none; }
 .ws-route-requests li { display: grid; gap: 6px; min-width: 0; padding-block: 8px; overflow-wrap: anywhere; }

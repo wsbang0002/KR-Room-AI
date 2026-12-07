@@ -29,6 +29,8 @@ let signedIn = false;
 let canCollect = false;
 let waitingSearch = null;
 let walkingEnabled = null;
+let walkingCacheAllowed = false;
+let defaultCommuteDestination = null;
 let listingRoutes = {};
 let routeAccess = null;
 let publicSavedListings = false;
@@ -144,6 +146,9 @@ async function readPublicationState() {
     liveCollection = data.liveCollectionEnabled === true && Number(data.apifyMaxCostUsd) > 0 && Number(data.apifyMaxCostUsd) <= .51 && data.apifyMaxResults === 20;
     inventoryPublic = typeof data.privateData === 'boolean' ? !data.privateData : null;
     walkingEnabled = data.walking?.enabled === true && data.walking?.keyConfigured === true;
+    walkingCacheAllowed = walkingEnabled && data.walking.cacheAllowed === true;
+    const campus = data.defaultCommuteDestination;
+    defaultCommuteDestination = campus?.id && campus.verified && validPoint(campus) ? campus : null;
     listingRoutes = data.listingRoutes || {};
     syncRouteAccess();
     updateCollection();
@@ -151,6 +156,8 @@ async function readPublicationState() {
     inventoryPublic = null;
     liveCollection = false;
     walkingEnabled = false;
+    walkingCacheAllowed = false;
+    defaultCommuteDestination = null;
     listingRoutes = {};
     syncRouteAccess();
     updateCollection();
@@ -530,7 +537,8 @@ function listingCard(room, conditions, unknown, onWalkChange) {
   function updateWalking(place, route) {
     const measured = place?.verified && validPoint(place) && validPoint(room) && measuredRoute(route) &&
       route.listingId === room.id && route.destinationId === place.id;
-    travelValue.textContent = measured ? `${place.name}까지 도보 예상 ${route.durationMinutes}분` : '도보시간 미확인';
+    travelValue.textContent = !measured ? '도보시간 미확인' : route.durationMinutes < walkingCommuteLimit
+      ? `${place.name}까지 도보 예상 ${route.durationMinutes}분` : `${place.name}까지 버스·자동차 확인`;
   }
   updateWalking(destination, room.walkingRoute);
   if (routesAvailable) {
@@ -666,7 +674,9 @@ function observeResults(data) {
 }
 
 function paintListingCards(data) {
-  listingView.show(data, (room, unknown, onWalkChange) => listingCard(room, data.conditions, unknown, onWalkChange));
+  const displayPlace=data.routeDisplayPlace;
+  const conditions=displayPlace ? {...data.conditions,destinationPlace:displayPlace} : data.conditions;
+  listingView.show({...data,conditions}, (room, unknown, onWalkChange) => listingCard(room, conditions, unknown, onWalkChange));
 }
 
 function refreshCollectionResults(location) {

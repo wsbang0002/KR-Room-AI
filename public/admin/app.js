@@ -194,9 +194,11 @@ function showMap(room,destination){
 }
 
 function routeSummary(route){
- if(route?.status!=='success'||route.provider!=='tmap'||!Number.isFinite(route.durationMinutes)||!Number.isFinite(route.distanceMeters))return null;
+ if(route?.status!=='success'||route.provider!=='tmap'||!Number.isFinite(route.durationMinutes)||
+  (!Number.isFinite(route.distanceMeters)&&!(route.cacheHit===true&&route.timeOnly===true)))return null;
  const origin=route.originApproximate?'대략적 매물 위치 기준 ':'';
- return origin+'도보 예상 '+route.durationMinutes+'분 · '+route.distanceMeters.toLocaleString('ko-KR')+'m';
+ return origin+'도보 예상 '+route.durationMinutes+'분'+
+  (Number.isFinite(route.distanceMeters)?' · '+route.distanceMeters.toLocaleString('ko-KR')+'m':'');
 }
 
 function routeReason(code){

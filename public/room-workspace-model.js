@@ -29,7 +29,7 @@
   function prices(room) { return {rent:value(room.rent),fee:value(room.fee),deposit:value(room.deposit)}; }
   function create(getStorage, now = Date.now, elapsed = now) {
     const entries = new Map(), publicSnapshots = new Map(), favorites = new Map(), comparison = new Map();
-    const routes = {walking:new Map(), car:new Map(), bus:new Map()};
+    const routes = {walking:new Map(), car:new Map()};
     let observed = new Set(), storageIssue = '';
     function load() {
       let raw;
@@ -94,7 +94,8 @@
           publicSnapshots.set(id,{room:snapshot,seenAt,publicInventory:true});
           if (favorites.get(id)?.publicInventory || comparison.get(id)) shouldSave = true;
         }
-        if (walkingRoute && data.conditions?.destinationPlace) recordRoute(room,data.conditions.destinationPlace,walkingRoute);
+        const place=data.routeDisplayPlace||data.conditions?.destinationPlace;
+        if (walkingRoute && place) recordRoute(room,place,walkingRoute);
       }
       observed = next;
       for (const id of entries.keys()) if (!next.has(id) && !favorites.has(id) && !comparison.has(id)) {
@@ -112,13 +113,14 @@
       const serverTime = route?.serverTime == null ? now() : Date.parse(route.serverTime);
       const age = serverTime - time;
       const provider = route?.provider;
-      if (!place?.verified || !place.id || route?.status !== 'success' ||
-        (provider !== 'tmap' && !(mode === 'bus' && provider === 'kakao')) ||
+      const knownDistance=value(route?.distanceMeters);
+      const savedTime=mode==='walking'&&route?.cacheHit===true&&route.timeOnly===true&&route.validation==='verified';
+      if (!place?.verified || !place.id || route?.status !== 'success' || provider!=='tmap' ||
         route.mode !== mode || route.listingId !== id || route.destinationId !== place.id ||
-        value(route.durationMinutes) === null || value(route.distanceMeters) === null ||
+        value(route.durationMinutes) === null || (knownDistance===null&&!savedTime) ||
         !(age >= 0 && age < routeLifetime)) return false;
       cache.set(id,{id:place.id,name:text(place.name) || '선택한 목적지',minutes:route.durationMinutes,
-        distance:route.distanceMeters,provider,approximate:route.originApproximate!==false,expires:elapsed()+routeLifetime-age});
+        distance:knownDistance,approximate:route.originApproximate!==false,expires:elapsed()+routeLifetime-age});
       return true;
     }
     function routeFor(id, mode = 'walking') {
@@ -199,15 +201,14 @@
       const route=store.routeFor(id,mode);
       return !destinationId || route?.id===destinationId ? route : null;
     });
-    const walking=routesFor('walking'), car=routesFor('car'), bus=routesFor('bus');
+    const walking=routesFor('walking'), car=routesFor('car');
     const monthlyCosts = rooms.map(room=>value(estimate?.(room)));
-    const routeRows = (routes, name, includeDistance=true) => {
+    const routeRows = (routes, name) => {
       const sameDestination = new Set(routes.filter(Boolean).map(route=>route.id)).size <= 1;
       const cell = (value,i) => value+' · '+routes[i].name+(routes[i].approximate?' · 대략적 매물 위치':'');
       const award=sameDestination?'최단':'';
-      const rows=[[name+' 통학시간',(_,i)=>routes[i]?.minutes,(n,i)=>cell(n+'분',i),award]];
-      if(includeDistance)rows.push([name+' 통학거리',(_,i)=>routes[i]?.distance,(n,i)=>cell(n.toLocaleString('ko-KR')+'m',i),award]);
-      return rows;
+      return [[name+' 통학시간',(_,i)=>routes[i]?.minutes,(n,i)=>cell(n+'분',i),award],
+        [name+' 통학거리',(_,i)=>routes[i]?.distance,(n,i)=>cell(n.toLocaleString('ko-KR')+'m',i),award]];
     };
     const specs = [
       ['월 총비용',r=>r.total,amount,'최저'],['보증금',r=>r.deposit,amount,'최저'],
@@ -215,7 +216,7 @@
       ['연간 주거비',r=>r.total === null ? null : r.total*12,amount,'최저'],
       ['예상 월 총생활비',(_,i)=>monthlyCosts[i],n=>amount(n/10000),'최저'],
       ['연간 예상 생활비',(_,i)=>annualCost(monthlyCosts[i]),n=>amount(n/10000),'최저'],
-      ...routeRows(walking,'도보'),...routeRows(car,'자동차'),...routeRows(bus,'버스',false),
+      ...routeRows(walking,'도보'),...routeRows(car,'자동차'),
       ['전용면적',r=>r.areaM2 > 0 ? value(r.areaM2) : null,n=>n.toLocaleString('ko-KR')+'㎡','최대'],
       ['층수',r=>r.floor == null ? null : String(r.floor)],
       ['방 유형',r=>text(r.roomType) || null],

@@ -39,15 +39,13 @@ test('same-origin guests can use published listing routes and campus lookups wit
   assert.ok(commands.every(args=>args.includes(200)));
   assert.equal((await searchDestinations({query:'강원대학교 원주캠퍼스'},options)).destinations[0].id,'knu-wonju');
   const bus={...ids,mode:'bus'};
-  assert.equal((await handleWalking(bus,options)).reason,'daily-limit');
-  assert.ok(commands.at(-1)[5].startsWith('knuroom:route:kakao:bus:count:'));
-  assert.ok(commands.at(-1).includes(100));
+  await assert.rejects(handleWalking(bus,options),{status:401});
   await assert.rejects(handleWalking({...ids,diagnostic:true},options),{status:401});
   await assert.rejects(handleWalking(ids,{...options,req:{headers:{'sec-fetch-site':'cross-site'}}}),{status:403});
   await assert.rejects(handleWalking(bus,{...options,req:{headers:{'sec-fetch-site':'cross-site'}}}),{status:403});
-  for(const endpoint of [ids,bus]) await assert.rejects(handleWalking(endpoint,{...options,
+  await assert.rejects(handleWalking(ids,{...options,
    store:{get:async()=>({id:'example',rent:40,priceType:'매매',lat:37.33,lng:127.92})}}),{status:404});
-  assert.equal(commands.length,4);
+  assert.equal(commands.length,3);
  }
 });
 
@@ -58,6 +56,19 @@ test('production walking approval applies only to the named Vercel production pr
   assert.equal(walkingSettings({...production,...changes}).enabled,false);
  }
  assert.equal(walkingSettings({}).enabled,false);
+ const cache={...production,TMAP_ROUTE_CACHE_PRODUCTION:'true'};
+ assert.equal(walkingSettings(cache).cacheAllowed,true);
+ assert.equal(walkingSettings({...cache,VERCEL_ENV:'preview'}).cacheAllowed,false);
+ assert.equal(walkingSettings({...cache,TMAP_ROUTE_CACHE_ALLOWED:'false'}).cacheAllowed,false);
+});
+
+test('saved-walk queries can restore only public monthly origins and do not start any route or dataset lookup',async()=>{
+ const options={req,env:{...env,PUBLIC_SAVED_LISTINGS:'true'},fetcher:unexpected,
+  store:{get:async key=>({id:key.split(':').at(-1),rent:40,priceType:key.endsWith(':monthly')?'월세':'매매',lat:37.33,lng:127.92})}};
+ const query={savedListingIds:['monthly','sale'],destinationId:'knu-wonju'};
+ assert.deepEqual(await handleWalking(query,options),{routes:[],origins:[{id:'monthly',lat:37.33,lng:127.92}]});
+ await assert.rejects(handleWalking({...query,savedListingIds:Array(5).fill('monthly')},options),{status:400});
+ await assert.rejects(handleWalking(query,{...options,req:{headers:{'sec-fetch-site':'cross-site'}}}),{status:403});
 });
 
 test('listed transit stations route anonymously to nearby public campuses while the actual listing API stays private',async()=>{

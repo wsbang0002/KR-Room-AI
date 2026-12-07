@@ -97,24 +97,22 @@ test('route ages come from the server, with independent modes and no reuse when 
   s.observe(data(a),true);s.addCompare('a');
   const measured=new Date(start+10*60000).toISOString();
   const serverTime=new Date(start+11*60000).toISOString();
-  const walking={...route('a',place.id,11,720),calculatedAt:measured,serverTime};
+  const walking={...route('a',place.id,11,720),calculatedAt:measured,serverTime,
+    distanceMeters:undefined,timeOnly:true,cacheHit:true,validation:'verified'};
   const car={...walking,mode:'car',durationMinutes:4,distanceMeters:1900};
-  const bus={...walking,mode:'bus',provider:'kakao',durationMinutes:14};
   assert.equal(s.recordRoute(a,place,walking),true);
   assert.equal(s.recordRoute(a,place,car,'car'),true);
-  assert.equal(s.recordRoute(a,place,bus,'bus'),true);
   assert.equal(s.routeFor('a').minutes,11);
+  assert.equal(s.routeFor('a').distance,null);
   assert.equal(s.routeFor('a','car').distance,1900);
-  assert.equal(s.routeFor('a','bus').minutes,14);
   assert.equal(s.expiresIn(),23*3600000-60000);
   assert.doesNotMatch(db.raw(),/serverTime|durationMinutes|kakao/);
-  assert.equal(s.recordRoute(a,place,{...bus,serverTime:new Date(start).toISOString()},'bus'),false);
-  assert.equal(s.recordRoute(a,place,{...bus,serverTime:new Date(start+24*3600000).toISOString()},'bus'),false);
-  assert.equal(s.routeFor('a').minutes,11);
+  assert.equal(s.recordRoute(a,place,{...walking,serverTime:new Date(start).toISOString()}),false);
+  assert.equal(s.recordRoute(a,place,{...walking,serverTime:new Date(start+24*3600000).toISOString()}),false);
+  assert.equal(s.recordRoute(a,place,walking),true);
   s.observe(data({...a,lng:128.01}),true);
   assert.equal(s.routeFor('a'),null);
   assert.equal(s.routeFor('a','car'),null);
-  assert.equal(s.routeFor('a','bus'),null);
 });
 test('comparisons distinguish tied known zero, unknown fees, mixed campuses and comparable estimates',()=>{
   const db=setup(),s=db.model(),ids=['a','b','c'];

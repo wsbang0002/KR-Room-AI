@@ -6,6 +6,7 @@ import {apifyEnabled} from '../lib/apify.js';
 import {apifyBudgetSettings,apifyRunBudgetUsd} from '../lib/apify-budget.js';
 import {collectionReady,MAX_COLLECTION_RESULTS,readCollectionBudget} from '../lib/collection.js';
 import {admin,endpoint,publicSavedListings} from '../lib/security.js';
+import {defaultCommuteDestination} from '../lib/destinations.js';
 export function statusData(env=process.env){
  const analysisProvider=selectedProvider(env);
  const model=primaryGeminiModel(env);
@@ -23,7 +24,7 @@ export function statusData(env=process.env){
   privateData:!publicSavedListings(env)&&env.DATA_RIGHTS_REVIEWED!=='true',
   apifyMaxResults:MAX_COLLECTION_RESULTS,apifyMaxCostUsd:apifyRunBudgetUsd(env),
   redisConfigured:Boolean(env.UPSTASH_REDIS_REST_URL&&env.UPSTASH_REDIS_REST_TOKEN),
-  apifySoftStopUsd:budget?.softStopUsd??null,apifyMonthlyHardCapUsd:budget?.monthlyBudgetUsd??null,routeProvider:'tmap',walking:walkingSettings(env),listingRoutes,
+  apifySoftStopUsd:budget?.softStopUsd??null,apifyMonthlyHardCapUsd:budget?.monthlyBudgetUsd??null,routeProvider:'tmap',walking:walkingSettings(env),listingRoutes,defaultCommuteDestination,
   note:'Configured는 환경변수 존재 여부이며 외부 API 호출 성공을 보증하지 않습니다.'
  };
 }

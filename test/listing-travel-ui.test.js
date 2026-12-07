@@ -42,7 +42,7 @@ function makeCard({room = listing, conditions = {}, respond, globals = {}, onWal
   const requests = [];
   const destinations = [];
   const context = vm.createContext({
-    element, AbortController,
+    element, AbortController, setTimeout, clearTimeout,
     listingRoutes:{car:{enabled:true,keyConfigured:true},bus:{enabled:true,keyConfigured:true}},
     button:(label, cls, click) => Object.assign(element('button',cls,label),{click}),
     validPoint:point => Number.isFinite(point?.lat) && Number.isFinite(point?.lng),
@@ -94,7 +94,7 @@ function checkTransitLink(panel, room, place) {
   const url = new URL(link.href);
   assert.equal(url.origin,'https://map.kakao.com');
   assert.deepEqual(decodeURIComponent(url.pathname).split('/'),[
-    '', 'link', 'by', 'traffic', ['매물', room.lat, room.lng].join(','), ['목적지', place.lat, place.lng].join(',')
+    '', 'link', 'by', 'traffic', ['매물', room.lat, room.lng].join(','), [place.name, place.lat, place.lng].join(',')
   ]);
   assert.equal(url.search,'');
   assert.equal(url.hash,'');
@@ -238,4 +238,20 @@ test('publishes only current walking measurements and invalidates them when the 
   action(panel,/다른 목적지 찾기/);
   selectPlace(station);
   assert.deepEqual(changes,[[campus.id,12],[station.id,null]]);
+});
+
+test('a listing card stops displaying cached walking minutes at the original expiration time',()=>{
+  const changes=[];
+  let expire;
+  const walkingRoute={...result('walking',8),distanceMeters:undefined,cacheHit:true,timeOnly:true,validation:'verified',
+    calculatedAt:'2026-12-07T00:00:00Z',serverTime:'2026-12-07T22:00:00Z'};
+  const {panel,requests}=makeCard({room:{...listing,walkingRoute},conditions:{destinationPlace:campus},
+    onWalkChange:(place,route)=>changes.push([place.id,route]),
+    globals:{setTimeout(callback,delay){assert.equal(delay,3600000);expire=callback;}}
+  });
+  assert.match(visibleText(panel),/예상 8분/);
+  expire();
+  assert.doesNotMatch(visibleText(panel),/예상 8분/);
+  assert.deepEqual(changes,[[campus.id,null]]);
+  assert.deepEqual(requests,[]);
 });

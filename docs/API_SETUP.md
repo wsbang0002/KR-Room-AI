@@ -41,7 +41,7 @@ Production 환경에 적용하고 저장한 다음 **Deployments → Redeploy**�
 
 ## 3. 버튼 하나로 연결 검사
 
-운영 사이트는 `PUBLIC_SAVED_LISTINGS=true`로 Redis와 기존 Apify Dataset의 매물을 로그인 전에도 검색할 수 있습니다. 저장소의 Vercel 설정은 `PUBLIC_SAVED_LISTINGS_PRODUCTION_HOST`로 이 공개 범위를 `kr-room-ai.vercel.app` 프로젝트의 Production 배포에 적용합니다. 다른 설치의 기본값은 비공개입니다. 재게시 권리 검토 설정인 `DATA_RIGHTS_REVIEWED`는 별도로 관리합니다. 같은 배포에서 실시간 수집도 활성화하면, 가격·옵션을 적용하기 전 공식 시·군·구 또는 읍·면·동의 저장 매물이 확실히 0건인 검색만 PIN 없이 지역 수집을 요청합니다. 재고 조회 오류, 위치 불확실, 시·도 전체, 이용자 필터만 0건인 경우에는 자동 실행하지 않습니다. 비용은 운영 계정의 기존 Apify 월 예산에 합산합니다. 수동 수집에는 운영자 키로 로그인합니다. **로그아웃**을 누르거나 1시간이 지나면 검색 세션이 끝납니다. [KNU Room AI 홈](https://kr-room-ai.vercel.app/)
+운영 사이트는 `PUBLIC_SAVED_LISTINGS=true`로 Redis와 기존 Apify Dataset의 매물을 로그인 전에도 검색할 수 있습니다. 저장소의 Vercel 설정은 `PUBLIC_SAVED_LISTINGS_PRODUCTION_HOST`로 이 공개 범위를 `kr-room-ai.vercel.app` 프로젝트의 Production 배포에 적용합니다. 다른 설치의 기본값은 비공개입니다. 재게시 권리 검토 설정인 `DATA_RIGHTS_REVIEWED`는 별도로 관리합니다. 같은 배포에서 실시간 수집도 활성화하면, 가격·옵션을 적용하기 전 공식 시·군·구 또는 읍·면·동의 저장 매물이 확실히 0건인 검색만 PIN 없이 지역 수집을 요청합니다. 재고 조회 오류, 위치 불확실, 시·도 전체, 이용자 필터만 0건인 경우에는 자동 실행하지 않습니다. 비용은 운영 계정의 기존 Apify 월 예산에 합산합니다. 수동 수집은 운영 콘솔에서 운영자 키로 로그인해 요청합니다. 기존 홈 검색 세션은 로그아웃하거나 유효기간이 끝나면 종료됩니다. [KNU Room AI 홈](https://kr-room-ai.vercel.app/)
 
 외부 서비스 연결을 검사하려면 운영 콘솔에서 같은 키로 별도 로그인한 뒤 **서비스 연결 → 연결 검사**를 누릅니다. [운영 콘솔](https://kr-room-ai.vercel.app/admin)
 
@@ -74,6 +74,6 @@ OSM 지도는 별도 키 없이 매물 위치를 표시합니다. 도보 시간�
 
 1. [OpenRouter 키 관리](https://openrouter.ai/settings/keys)에서 무료 계정의 API 키를 발급합니다. 결제 수단, 크레딧 충전, 외부 모델 제공자의 유료 키 연결은 필요하지 않습니다.
 2. Vercel 프로젝트의 **Settings → Environment Variables → Production**에 `AI_PROVIDER=openrouter-free`와 `OPENROUTER_API_KEY`를 등록합니다. 키는 Sensitive로 저장하고 재배포합니다.
-3. 운영 콘솔에서 **연결 검사**를 실행합니다. 고정 예문에서 서울 관악구와 월세 40만원을 모두 확인하면 검증 성공을 표시합니다. 재검사에서 캐시를 사용했는지도 표시합니다. 저장된 실매물은 홈에서 검색하고, 외부 AI를 이용한 조건 해석은 로그인 후 사용하세요.
+3. 운영 콘솔에서 **연결 검사**를 실행합니다. 고정 예문에서 서울 관악구와 월세 40만원을 모두 확인하면 검증 성공을 표시합니다. 재검사에서 캐시를 사용했는지도 표시합니다. 홈에서 저장된 실매물을 검색할 수 있으며, 외부 AI 조건 해석에는 유효한 인증 세션이 필요합니다.
 
 로그인 후 OpenRouter 분석을 사용하는 검색 문장은 서버에서 OpenRouter와 선택된 무료 모델 제공자에게 전송됩니다. 앱은 생성 전 OpenRouter 키 정보의 `is_free_tier`가 `true`인지 확인합니다. 무료 등급을 확인할 수 없으면 기본 파서를 사용합니다. 앱은 OpenRouter의 `inclusionai/ling-3.2-flash:free` 모델로만 텍스트 분석을 요청하고 가격 상한을 0으로 지정합니다. Redis로 앱의 OpenRouter 생성을 하루 20회로 제한합니다. 무료 모델 가용량, 공급자 한도, 5초 검색 대기 시간을 초과하면 로컬 파서가 조건을 해석합니다. [무료 모델 정책](https://openrouter.ai/docs/guides/routing/model-variants/free) · [호출 한도](https://openrouter.ai/docs/api/reference/limits)

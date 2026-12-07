@@ -9,7 +9,7 @@ function walkingIssue(reason) {
     disabled:'지금은 도보 경로 계산이 꺼져 있어요.',
     'missing-key':'지금은 TMAP 도보 경로를 사용할 수 없어요.',
     authentication:'TMAP 인증을 확인할 수 없어요.',
-    unauthorized:'로그인 후 다시 확인해 주세요.',
+    unauthorized:'이 경로를 조회할 권한이 없어요.',
     'invalid-origin':'매물의 위치 좌표가 없어 도보 시간을 계산할 수 없어요.',
     'unverified-destination':'도착지의 위치를 확인해 주세요.',
     'daily-limit':'오늘의 도보 경로 조회 한도에 도달했어요.',

@@ -40,24 +40,10 @@
           <span class="theme-sun" aria-hidden="true">☀</span>
           <span class="theme-label">테마 전환</span>
         </button>
-        <button class="account-action" id="login-button" type="button" aria-haspopup="dialog" aria-controls="login-dialog">로그인</button>
         <button class="account-action" id="logout-button" type="button" hidden>로그아웃</button>
       </div>
     </div>
   </header>
-  <dialog class="login-dialog" id="login-dialog" aria-labelledby="login-title" aria-describedby="login-description">
-    <h2 id="login-title">로그인</h2>
-    <p id="login-description">발표 PIN으로 로그인하면 매물에서 목적지까지의 이동시간을 조회할 수 있어요.</p>
-    <form id="login-form" method="dialog">
-      <label for="login-key">발표 PIN 또는 로그인 키</label>
-      <input id="login-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="4자리 PIN 또는 기존 로그인 키" maxlength="512" required autofocus aria-describedby="login-error">
-      <p class="login-error" id="login-error" role="alert"></p>
-      <div class="login-actions">
-        <button id="login-close" type="button">취소</button>
-        <button id="login-submit" type="submit">로그인</button>
-      </div>
-    </form>
-  </dialog>
   <main>
     <section class="hero" aria-labelledby="heroTitle">
       <div class="hero-picture" aria-hidden="true"><img src="/images/studio-room.webp" width="1536" height="1024" alt="" fetchpriority="high"></div>
@@ -168,7 +154,7 @@
           </details>
           <details>
             <summary>월 총비용과 통학 시간은 어떻게 계산하나요?</summary>
-            <p>월 총비용은 월세와 관리비의 합이에요. 로그인한 뒤 매물 카드에서 목적지를 선택하면 도보·자가용 예상 시간을 조회할 수 있어요. 버스 경로와 예상 시간은 카드의 대중교통 링크를 눌러 카카오맵에서 확인하세요. 출발점이나 캠퍼스 출입구에 따라 실제 시간은 달라질 수 있어요.</p>
+            <p>월 총비용은 월세와 관리비의 합이에요. 경로 조회 권한이 있는 화면에서는 매물 카드에서 목적지를 선택해 도보·자가용 예상 시간을 확인할 수 있어요. 대중교통 경로는 카드의 카카오맵 링크에서 확인하세요. 출발점이나 캠퍼스 출입구에 따라 실제 시간은 달라질 수 있어요.</p>
           </details>
         </div>
       </section>

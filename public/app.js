@@ -10,7 +10,6 @@ const initialSubmitLabel = byId('submitLabel').textContent;
 const number = new Intl.NumberFormat('ko-KR');
 const roomTypes = {ONE_ROOM:'원룸', TWO_ROOM:'투룸', THREE_ROOM:'쓰리룸', FOUR_ROOM:'포룸', OFFICETEL:'오피스텔', APT:'아파트'};
 const modes = {walk:'도보', transit:'대중교통', car:'자동차'};
-const signInPrompt = '오른쪽 위의 로그인 버튼을 눌러 조건에 맞는 매물을 확인하세요.';
 
 let confirmed = null;
 let pending = null;
@@ -94,7 +93,7 @@ function canSearch() {
 function showIdleStatus() {
   byId('results').dataset.state = canSearch() ? 'ready' : inventoryPublic === false ? 'private' : 'error';
   resultStatus.textContent = canSearch() ? '검색 조건을 입력하면 매물을 확인할 수 있어요.' :
-    inventoryPublic === false ? signInPrompt : '지금은 매물 공개 상태를 확인할 수 없어요.';
+    inventoryPublic === false ? '현재 이 사이트의 매물은 비공개예요.' : '지금은 매물 공개 상태를 확인할 수 없어요.';
 }
 
 async function readPublicationState() {
@@ -223,7 +222,7 @@ function showBusy(busy) {
 }
 
 function mobilityNote(conditions) {
-  if (publicSavedListings && !signedIn && conditions?.maxCommuteMinutes != null) return '로그인하면 매물에서 목적지까지의 이동시간을 확인할 수 있어요.';
+  if (publicSavedListings && !signedIn && conditions?.maxCommuteMinutes != null) return '공개 검색에서는 매물별 이동시간을 확인할 수 없어요.';
   return searchInfo.mobility(conditions, walkingEnabled);
 }
 
@@ -458,7 +457,6 @@ function listingCard(room, conditions, unknown, onWalkChange) {
     maps.replaceWith(replacement);
     maps = replacement;
   }, onWalkChange));
-  else card.append(element('p','listing-meta','로그인하면 이동시간을 확인할 수 있어요.'));
   if (unknown && room.missingConditions?.length) card.append(element('p', 'listing-meta', '검색 당시 미확인 · ' + room.missingConditions.join(', ')));
   if (room.options?.length) card.append(element('p', 'listing-meta', room.options.join(' · ')));
   if (maps) card.append(maps);

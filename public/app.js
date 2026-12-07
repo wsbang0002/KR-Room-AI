@@ -75,7 +75,7 @@ function updateCollection() {
     query:lastSearch?.query, conditions:pending ? null : lastSearch?.conditions});
 }
 function canUseRoutes() {
-  return signedIn || (!publicSavedListings && inventoryPublic === true);
+  return canSearch();
 }
 
 function element(tag, className, text) {
@@ -157,7 +157,7 @@ async function readPublicationState() {
 }
 
 function syncRouteAccess() {
-  if (!walkingEnabled || (publicSavedListings && !signedIn)) {
+  if (!walkingEnabled || !canUseRoutes()) {
     routeAccess?.abort();
     routeAccess = null;
     byId('publicRoute').hidden = true;
@@ -203,7 +203,7 @@ async function setupPublicRoute(signal) {
   destination.addEventListener('change', () => { submit.disabled = !destination.value; feedback.textContent = ''; }, {signal});
   byId('publicRouteForm').addEventListener('submit', async event => {
     event.preventDefault();
-    if (submit.disabled || (publicSavedListings && !signedIn) || !origin.value || !destination.value) return;
+    if (submit.disabled || !canUseRoutes() || !origin.value || !destination.value) return;
     const from = origin.selectedOptions[0], to = destination.selectedOptions[0];
     submit.disabled = true;
     origin.disabled = true;
@@ -258,6 +258,7 @@ const login = startSearchLogin((value, reason, collectionAllowed) => {
 }, message => { conversation.textContent = message; });
 const initialStatus = Promise.all([readPublicationState(), login.initial]).then(() => {
   if (!confirmed && !pending && !active) showIdleStatus();
+  if (location.hash === '#compare') globalThis.roomWorkspace?.render();
 });
 
 function showBusy(busy) {
@@ -267,7 +268,6 @@ function showBusy(busy) {
 }
 
 function mobilityNote(conditions) {
-  if (publicSavedListings && !signedIn && conditions?.maxCommuteMinutes != null) return '공개 검색에서는 매물별 이동시간을 확인할 수 없어요.';
   return searchInfo.mobility(conditions, walkingEnabled);
 }
 

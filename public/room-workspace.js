@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const {create,comparisonRows,amount,regionLabel} = globalThis.roomWorkspaceModel;
+  const {create,comparisonRows,commuteTradeoff,annualCost,amount,regionLabel} = globalThis.roomWorkspaceModel;
   const store = create(()=>window.localStorage);
   const priceNames = {deposit:'보증금',rent:'월세',fee:'관리비'};
   const dateFormat = new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Seoul'});
@@ -8,6 +8,9 @@
   const money = n => n === null ? '확인 필요' : amount(n);
   let expiryTimer;
   let differenceOnly = false, favoriteSort = 'recent', initialized = false;
+  let baselineId, alternativeId, schoolDays = '180';
+  let comparisonPlace, searchPlace, placeFinderLifetime, routeLookup;
+  const routeFeedback = new Map();
   const get = id => document.getElementById(id);
   function el(tag, name, value) {
     const node = document.createElement(tag);
@@ -155,8 +158,153 @@
     }
     host.append(list);
   }
+
+  const cost = won => money(won == null ? null : won/10000);
+  const minutesLabel = minutes => {
+    const formatted = Math.round(Math.abs(minutes));
+    const hours = Math.floor(formatted/60), rest = formatted%60;
+    return [hours ? hours.toLocaleString('ko-KR')+'시간' : '', rest || !hours ? rest+'분' : ''].filter(Boolean).join(' ');
+  };
+
+  function decisionSummary(entries) {
+    const section=el('section','ws-decision');
+    section.append(el('h2','','생활비와 통학시간 비교'),
+      el('p','ws-muted','계산기에 입력한 공과금·식비·교통비 등을 모든 매물에 적용해요. 연간 생활비는 월 지출의 12개월분이며 보증금 등 초기 비용은 별도예요.'),
+      link('생활비 입력·수정','#calculator'));
+
+    const cards=el('ul','ws-decision-cards');
+    for(const {room,monthly,route} of entries.values()){
+      const item=el('li','ws-decision-card');
+      const values=el('dl');
+      for(const [label,text] of [
+        ['월 총주거비',money(room.total)],
+        ['편도 도보 통학',route ? route.minutes+'분 · '+route.name : '확인 필요'],
+        ['예상 월 생활비',cost(monthly)],
+        ['연간 예상 생활비',cost(annualCost(monthly))]
+      ]){
+        const pair=el('div');pair.append(el('dt','',label),el('dd','',text));values.append(pair);
+      }
+      item.append(el('h3','',room.title),values);cards.append(item);
+    }
+    section.append(cards);
+
+    const ids=[...entries.keys()];
+    if(!entries.has(baselineId))baselineId=ids[0];
+    if(!entries.has(alternativeId))alternativeId=ids.find(id=>id!==baselineId);
+    const analysis=el('div','ws-analysis');
+    analysis.append(el('h3','','두 매물의 비용과 시간 차이'));
+    const controls=el('div','ws-analysis-controls');
+    const selectRoom=(labelText,selected,onChange)=>{
+      const label=el('label','',labelText), select=el('select');
+      for(const [id,{room}] of entries)select.append(new Option(room.title,id));
+      select.value=selected;
+      select.addEventListener('change',()=>{onChange(select.value);summarize();});
+      label.append(select);
+      return label;
+    };
+    const dayLabel=el('label','','연간 등교일');
+    const days=el('input');days.type='number';days.inputMode='numeric';
+    days.min='0';days.max='366';days.step='1';days.required=true;days.value=schoolDays;
+    dayLabel.append(days);
+    days.addEventListener('input',()=>{schoolDays=days.value;summarize();});
+    const report=el('p','ws-tradeoff');report.setAttribute('role','status');
+    controls.append(selectRoom('기준 매물',baselineId,id=>{baselineId=id;}),
+      selectRoom('비교 매물',alternativeId,id=>{alternativeId=id;}),dayLabel);
+    analysis.append(controls,report);
+    section.append(analysis);
+
+    function summarize(){
+      if(baselineId===alternativeId){report.textContent='서로 다른 매물 두 개를 선택해 주세요.';return;}
+      const baseline=entries.get(baselineId), alternative=entries.get(alternativeId);
+      const validDays=days.validity.valid;
+      const diff=commuteTradeoff(baseline,alternative,validDays ? days.valueAsNumber : null);
+      const comparison='‘'+baseline.room.title+'’에서 ‘'+alternative.room.title+'’로 바꾸면';
+      const spending=diff.monthly===null ? '생활비 입력을 마치면 월·연 지출 차이를 확인할 수 있어요.'
+        : diff.monthly===0 ? '월·연 예상 생활비가 같아요.'
+        : '월 '+cost(Math.abs(diff.monthly))+', 연 '+cost(Math.abs(diff.annual))+' '+(diff.monthly>0?'더 지출해요.':'덜 지출해요.');
+      const commute=diff.minutes===null ? '같은 목적지까지의 도보시간을 두 매물에서 확인해 주세요.'
+        : diff.minutes===0 ? '편도 도보시간이 같아요.'
+        : '편도 '+minutesLabel(diff.minutes)+' '+(diff.minutes>0?'절약해요.':'더 걸려요.')+
+          (diff.annualMinutes===null ? '' : ' 연 '+days.valueAsNumber+'일 왕복하면 약 '+minutesLabel(diff.annualMinutes)+' '+(diff.minutes>0?'절약해요.':'더 걸려요.'));
+      report.textContent=[comparison,spending,commute,validDays?'':'연간 등교일을 0~366 사이의 정수로 입력해 주세요.'].filter(Boolean).join(' ');
+    }
+    summarize();
+    return section;
+  }
+
+  function compareRouteControls(entries){
+    const section=el('section','ws-route-compare');
+    const selected=comparisonPlace || searchPlace;
+    section.append(el('h3','','같은 목적지까지 도보시간 확인'));
+    const choose=button(selected ? '목적지 변경' : '목적지 찾기',()=>{
+      if (placeFinderLifetime) return;
+      placeFinderLifetime=new AbortController();
+      const finder=placeFinder({labelText:'학교 또는 도착 장소',submitText:'장소 검색',
+        initialName:selected?.name || '',signal:placeFinderLifetime.signal,onSelect:place=>{
+          routeLookup?.abort();
+          routeLookup=null;
+          comparisonPlace=place;
+          routeFeedback.clear();
+          comparePage();
+          get('ws-compare-destination')?.focus();
+        }});
+      section.append(finder);
+      finder.querySelector('input').focus();
+    });
+    choose.id='ws-compare-destination';
+    const details=el('p','ws-muted','목적지를 선택하면 각 매물의 도보시간을 확인할 수 있어요.');
+    section.append(details,choose);
+    if(!selected)return section;
+    const requests=el('ul','ws-route-requests');
+    for(const [id,{room,route}] of entries){
+      if(route?.id===selected.id)continue;
+      const item=el('li'), lookup=button('도보시간 확인',async ()=>{
+        if(routeLookup)return;
+        const current=new AbortController();
+        routeLookup=current;
+        const buttons=requests.querySelectorAll('button');
+        for(const button of buttons)button.setAttribute('aria-disabled','true');
+        const status=lookup.nextElementSibling;
+        status.textContent='경로 확인 중…';
+        try{
+          const data=await request('/api/routes/walking',{listingId:id,destinationId:selected.id},current.signal);
+          if(current.signal.aborted)return;
+          if(!measuredRoute(data) || data.listingId!==id || data.destinationId!==selected.id){
+            routeFeedback.set(id,walkingIssue(data.reason));return;
+          }
+          store.recordRoute(room,selected,data);
+          if(store.routeFor(id))routeFeedback.delete(id);
+          else routeFeedback.set(id,'현재 시점의 계산 결과를 확인하지 못했어요. 다시 조회해 주세요.');
+          scheduleRouteExpiry();
+        }catch(error){
+          if(!current.signal.aborted)routeFeedback.set(id,error.message || '도보시간을 확인할 수 없어요.');
+        }finally{
+          if(routeLookup===current){
+            routeLookup=null;
+            if(location.hash==='#compare'){
+              const shouldFocus=document.activeElement===lookup;
+              comparePage();
+              if(shouldFocus)(get('ws-route-'+id) || get('ws-compare-destination'))?.focus({preventScroll:true});
+            }
+          }
+        }
+      });
+      lookup.id='ws-route-'+id;
+      lookup.setAttribute('aria-label',room.title+' 도보시간 확인');
+      if(routeLookup)lookup.setAttribute('aria-disabled','true');
+      const status=el('span','ws-muted',routeFeedback.get(id)||'');status.setAttribute('role','status');
+      item.append(el('span','',room.title),lookup,status);requests.append(item);
+    }
+    details.textContent=selected.name+' · '+(requests.childElementCount
+      ? '확인할 매물의 버튼을 눌러 주세요.' : '모든 비교 매물의 도보시간을 확인했어요.');
+    if(requests.childElementCount)section.append(requests);
+    return section;
+  }
+
   function comparePage() {
     const host=get('workspaceCompareContent');if(!host)return;
+    placeFinderLifetime?.abort();
+    placeFinderLifetime=null;
     const ids=store.comparison();
     const bar=el('div','ws-toolbar');
     bar.append(el('strong','ws-count',ids.length+' / 4개 선택'));
@@ -170,6 +318,14 @@
       }
       host.append(blank('매물 두 개부터 비교할 수 있어요','검색 결과에서 비교할 매물을 최대 네 개까지 담아 주세요.'));return;
     }
+    const entries=new Map(ids.map(id=>{
+      const {room,publicInventory}=store.entry(id);
+      const route=store.routeFor(id);
+      return [id,{room,route:comparisonPlace && route?.id!==comparisonPlace.id ? null : route,
+        monthly:window.livingCost?.estimate(room,{publicInventory})}];
+    }));
+    host.append(decisionSummary(entries));
+    if(canUseRoutes() && walkingEnabled)host.append(compareRouteControls(entries));
     const controls=el('div','ws-compare-controls'),label=el('label','ws-check');
     const check=el('input');check.type='checkbox';check.id='ws-differences';check.checked=differenceOnly;
     check.addEventListener('change',()=>{differenceOnly=check.checked;comparePage();get('ws-differences')?.focus();});
@@ -188,9 +344,7 @@
     }
     head.append(top);table.append(caption,head);
     const body=el('tbody');
-    for(const row of comparisonRows(store,ids,room=>window.livingCost?.estimate(room,{
-      publicInventory:store.entry(room.id).publicInventory
-    }))) {
+    for(const row of comparisonRows(store,ids,room=>entries.get(room.id).monthly,comparisonPlace?.id)) {
       if(differenceOnly && !row.different)continue;
       const tr=el('tr'),th=el('th','',row.label);th.scope='row';tr.append(th);
       for(const cell of row.cells) {
@@ -243,13 +397,34 @@
   }
   function init() {
     if(initialized)return;initialized=true;
-    window.addEventListener('hashchange',tray);
+    window.addEventListener('hashchange',()=>{
+      if(location.hash!=='#compare'){
+        placeFinderLifetime?.abort();
+        placeFinderLifetime=null;
+        routeLookup?.abort();
+        routeLookup=null;
+      }
+      tray();
+    });
     window.addEventListener('living-cost-change',()=>{if(location.hash==='#compare')comparePage();});
     render();
     if(store.issue())notify('');
   }
   window.roomWorkspace={init,render,cardActions,isFavorite:id=>!!store.favorite(String(id)),
-    observe(data,{publicInventory=false}={}){store.observe(data,publicInventory);scheduleRouteExpiry();update();},
-    recordRoute(room,place,route){store.recordRoute(room,place,route);scheduleRouteExpiry();render();},
-    clearPrivate(){store.clearPrivate();scheduleRouteExpiry();update();}};
+    observe(data,{publicInventory=false}={}){
+      store.observe(data,publicInventory);
+      searchPlace=data?.conditions?.destinationPlace?.verified ? data.conditions.destinationPlace : null;
+      scheduleRouteExpiry();update();
+    },
+    recordRoute(room,place,route){
+      if(place?.verified)searchPlace=place;
+      store.recordRoute(room,place,route);scheduleRouteExpiry();render();
+    },
+    clearPrivate(){
+      routeLookup?.abort();
+      routeLookup=null;
+      comparisonPlace=searchPlace=null;
+      routeFeedback.clear();
+      store.clearPrivate();scheduleRouteExpiry();update();
+    }};
 })();

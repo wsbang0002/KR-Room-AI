@@ -45,26 +45,53 @@ test('guests can discover and filter both saved sources without exposing operati
  assert.ok(store.calls.every(([command])=>['SCAN','MGET'].includes(command)));
 });
 
-test('guest mode uses local conditions and reports unverified travel without a provider call',async()=>{
+test('a guest can search by walking time while using the local parser and the existing route reservation',async()=>{
  const store=new FakeRedis();
  store.write('knuroom:listing:a',JSON.stringify(room('a')));
  for(const reviewed of ['true','false']){
   const envWithRights={...env,DATA_RIGHTS_REVIEWED:reviewed};
   let calls=0;
   const unexpected=()=>{calls++;throw Error('Unexpected provider call');};
-  const options={env:envWithRights,req:guest,store,fetcher:unexpected,analyze:unexpected,calculateRoute:unexpected};
+  const options={env:envWithRights,req:guest,store,fetcher:unexpected,analyze:unexpected,
+   calculateRoute:async (listing,destination)=>{
+    assert.equal(listing.id,'a');
+    assert.equal(destination.id,'knu-wonju');
+    calls++;
+    return {status:'unconfirmed',reason:'daily-limit',mode:'walking',provider:'tmap'};
+   }};
   const query='원주시 무실동 원룸, 강원대 원주캠퍼스까지 도보 15분';
   const parsed=await handleConditions({query},options);
   assert.equal(parsed.state,'ready');
   assert.equal(parsed.interpretation.mode,'local');
   const response=await handleSearch({query,confirmedConditions:parsed.conditions},options);
   assert.equal(response.status,200);
-  assert.equal(response.data.walking.status,'login-required');
-  assert.equal(response.data.walking.selectedCount,0);
+  assert.equal(response.data.walking.status,'unconfirmed');
+  assert.equal(response.data.walking.selectedCount,1);
   assert.equal(response.data.results.length,0);
   assert.deepEqual(response.data.unverified[0].missingConditions,['이동시간']);
-  assert.equal(calls,0);
+  assert.equal(calls,1);
+  const withoutTime = '원주시 무실동 원룸, 강원대 원주캠퍼스 주변';
+  const nearby=await handleSearch({query:withoutTime},options);
+  assert.equal(nearby.data.walking.selectedCount,0);
+  assert.equal(calls,1);
  }
+});
+
+test('guest Gemini is enabled only for a confirmed free-tier project with public inventory',async()=>{
+ const query='원주시 무실동 월세 40만원 원룸';
+ let calls=0;
+ const analyze=async (_,options)=>{
+  assert.equal(options.publicFree,true);
+  calls++;
+  return {ai:{maxRent:40}};
+ };
+ const options={req:guest,env:{...env,AI_PROVIDER:'gemini'},analyze};
+ assert.equal((await handleConditions({query},options)).interpretation.mode,'local');
+ assert.equal(calls,0);
+ const approved={...options,env:{...options.env,GEMINI_PUBLIC_FREE_TIER_VERIFIED:'true'}};
+ assert.equal((await handleConditions({query},approved)).interpretation.mode,'ai');
+ assert.equal((await handleConditions({query},{...approved,env:{...approved.env,PUBLIC_SAVED_LISTINGS:'false'}})).interpretation.mode,'local');
+ assert.equal(calls,1);
 });
 
 test('supplying a collection job requires authentication before any destination or inventory read',async()=>{

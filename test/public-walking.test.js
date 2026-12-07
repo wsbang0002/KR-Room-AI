@@ -20,17 +20,29 @@ test('the repository deployment opts in the named production site to guest inven
  }
 });
 
-test('guests in saved-listings mode can see inventory status but cannot request live routes or places',async()=>{
+test('same-origin guests can use published listing routes and campus lookups without unlocking private tools',async()=>{
  for(const reviewed of ['true','false']){
   const config={...env,PUBLIC_SAVED_LISTINGS:'true',DATA_RIGHTS_REVIEWED:reviewed};
   const settings=statusData(config);
   assert.equal(settings.publicSavedListings,true);
   assert.equal(settings.privateData,false);
-  const options={req,env:config,fetcher:unexpected};
-  for(const body of [trip,{listingId:'example',destinationId:'knu-wonju'}]){
-   await assert.rejects(handleWalking(body,options),{status:401});
-  }
-  await assert.rejects(searchDestinations({query:'원주역'},options),{status:401});
+  const ids={listingId:'example',destinationId:'knu-wonju'};
+  const commands=[];
+  const options={req,env:config,fetcher:unexpected,store:{
+   get:async()=>({id:'example',rent:40,priceType:'월세',lat:37.33,lng:127.92}),
+   command:async args=>{commands.push(args);return ['daily-limit'];}
+  }};
+  for(const body of [trip,ids,{...ids,mode:'car'}])
+   assert.equal((await handleWalking(body,options)).reason,'daily-limit');
+  assert.equal(commands.length,3);
+  assert.equal(new Set(commands.map(args=>args[5])).size,1); // One shared TMAP daily counter.
+  assert.ok(commands.every(args=>args.includes(200)));
+  assert.equal((await searchDestinations({query:'강원대학교 원주캠퍼스'},options)).destinations[0].id,'knu-wonju');
+  await assert.rejects(handleWalking({...ids,mode:'bus'},options),{status:401});
+  await assert.rejects(handleWalking({...ids,diagnostic:true},options),{status:401});
+  await assert.rejects(handleWalking(ids,{...options,req:{headers:{'sec-fetch-site':'cross-site'}}}),{status:403});
+  await assert.rejects(handleWalking(ids,{...options,store:{get:async()=>({id:'example',rent:40,priceType:'매매',lat:37.33,lng:127.92})}}),{status:404});
+  assert.equal(commands.length,3);
  }
 });
 

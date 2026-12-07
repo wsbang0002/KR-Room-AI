@@ -158,14 +158,39 @@
       resetCompare(){comparison.clear();save();},changedPrices,observe,recordRoute,routeFor,clearPrivate};
   }
   const amount = n => n.toLocaleString('ko-KR',{maximumFractionDigits:4})+'만 원';
-  function comparisonRows(store,ids,estimate) {
-    const rooms = ids.map(id=>store.entry(id).room), routes = ids.map(store.routeFor);
+  const annualCost = monthly => value(monthly) === null ? null : monthly * 12;
+
+  function commuteTradeoff(baseline, alternative, schoolDays) {
+    const monthly = value(baseline.monthly) === null || value(alternative.monthly) === null
+      ? null : alternative.monthly - baseline.monthly;
+    const first = baseline.route;
+    const second = alternative.route;
+    const minutes = first?.id && first.id === second?.id &&
+      value(first.minutes) !== null && value(second.minutes) !== null
+      ? first.minutes - second.minutes : null;
+    const validDays = Number.isInteger(schoolDays) && schoolDays >= 0 && schoolDays <= 366;
+    return {
+      monthly,
+      annual: monthly === null ? null : monthly * 12,
+      minutes,
+      annualMinutes: minutes === null || !validDays ? null : minutes * 2 * schoolDays
+    };
+  }
+
+  function comparisonRows(store,ids,estimate,destinationId) {
+    const rooms = ids.map(id=>store.entry(id).room);
+    const routes = ids.map(id=>{
+      const route=store.routeFor(id);
+      return !destinationId || route?.id===destinationId ? route : null;
+    });
+    const monthlyCosts = rooms.map(room=>value(estimate?.(room)));
     const sameDestination = new Set(routes.filter(Boolean).map(route=>route.id)).size <= 1;
     const specs = [
       ['월 총비용',r=>r.total,amount,'최저'],['보증금',r=>r.deposit,amount,'최저'],
       ['월세',r=>r.rent,amount,'최저'],['관리비',r=>r.fee,amount,'최저'],
       ['연간 주거비',r=>r.total === null ? null : r.total*12,amount,'최저'],
-      ['예상 월 총생활비',r=>value(estimate?.(r)),n=>n.toLocaleString('ko-KR')+'원','최저'],
+      ['예상 월 총생활비',(_,i)=>monthlyCosts[i],n=>amount(n/10000),'최저'],
+      ['연간 예상 생활비',(_,i)=>annualCost(monthlyCosts[i]),n=>amount(n/10000),'최저'],
       ['도보 통학시간',(_,i)=>routes[i]?.minutes,(n,i)=>n+'분 · '+routes[i].name,sameDestination?'최단':''],
       ['도보 통학거리',(_,i)=>routes[i]?.distance,(n,i)=>n.toLocaleString('ko-KR')+'m · '+routes[i].name,sameDestination?'최단':''],
       ['전용면적',r=>r.areaM2 > 0 ? value(r.areaM2) : null,n=>n.toLocaleString('ko-KR')+'㎡','최대'],
@@ -187,5 +212,5 @@
       return {label,cells,different};
     });
   }
-  globalThis.roomWorkspaceModel = {create,comparisonRows,storageKey,amount,regionLabel};
+  globalThis.roomWorkspaceModel = {create,comparisonRows,commuteTradeoff,annualCost,storageKey,amount,regionLabel};
 })();

@@ -39,7 +39,7 @@ Production 환경에 적용하고 저장한 다음 **Deployments → Redeploy**�
 
 웹 API는 Vercel 시스템 환경변수 `VERCEL=1`, `VERCEL_ENV=production`을 확인한 배포에서만 공급자 설정을 사용합니다. 로컬 개발 서버와 Vercel Preview·Development에서는 키를 설정해도 검색에 로컬 파서와 파일 저장 자료를 사용합니다. 해당 환경의 연결 검사, Redis PIN, Actor 수집과 실경로 조회에는 외부 자격을 전달하지 않습니다. `npm run redis:inspect` 등 운영 CLI는 실행자가 지정한 Redis에 직접 연결합니다.
 
-일반 검색은 Gemini 3.6 Flash를 사용합니다. Vercel 배포에 사용할 모델은 저장소의 `vercel.json`에서 `env.GEMINI_PRIMARY_MODEL`로 지정합니다. 이 설정이 기존 `GEMINI_MODEL`보다 우선합니다. 운영 도메인의 `GET /api/status`에서 `analysisProvider`와 `geminiModel`을 확인할 수 있습니다.
+일반 검색은 Gemini 3.6 Flash를 사용합니다. Vercel 배포에 사용할 모델은 저장소의 `vercel.json`에서 `env.GEMINI_PRIMARY_MODEL`로 지정합니다. 이 설정이 기존 `GEMINI_MODEL`보다 우선합니다. 공개 검색에서 Gemini를 사용하려면 기존 Google AI Studio API 프로젝트가 무료 등급인지 확인한 뒤 Production의 `GEMINI_PUBLIC_FREE_TIER_VERIFIED`를 `true`로 지정합니다. 확인값이 비어 있거나 `false`이면 비로그인 검색은 기본 파서를 사용합니다. 공개 분석과 인증 분석은 같은 일일 20회 한도가 적용됩니다. 운영 도메인의 `GET /api/status`에서 `analysisProvider`와 `geminiModel`을 확인할 수 있습니다.
 
 ## 3. 버튼 하나로 연결 검사
 

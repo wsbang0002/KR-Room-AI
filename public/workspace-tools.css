@@ -53,3 +53,63 @@
  .ws-toolbar {gap:.7rem}
 }
 .ws-feedback {flex-basis:100%;color:var(--muted);font-size:.8rem;line-height:1.5}
+
+.ws-decision { margin-block: 24px; }
+.ws-decision > h2 { margin-bottom: 8px; font-size: 1.35rem; }
+.ws-decision > .ws-link { display: inline-flex; align-items: center; margin-block: 4px 10px; min-height: 44px; }
+.ws-decision-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ws-decision-card {
+  padding: 18px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.ws-decision-card h3 { font-size: 1rem; margin-bottom: 12px; }
+.ws-decision-card dl { display: grid; gap: 10px; margin: 0; }
+.ws-decision-card dt { color: var(--muted); font-size: .82rem; }
+.ws-decision-card dd {
+  margin: 0;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.ws-decision-card dl > div:first-child dd { font-size: 1.35rem; color: var(--link); }
+.ws-analysis, .ws-route-compare {
+  padding: clamp(12px, 3vw, 22px);
+  margin-block: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+}
+.ws-analysis h3, .ws-route-compare h3 { font-size: 1.05rem; margin-bottom: 8px; }
+.ws-analysis-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.ws-analysis-controls label { display: grid; min-width: 0; gap: 4px; font-size: .85rem; }
+.ws-analysis-controls :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  color: var(--ink);
+  background: var(--surface);
+}
+.ws-tradeoff { overflow-wrap: anywhere; font-size: .94rem; }
+.ws-route-compare > button, .ws-route-compare > form { margin-top: 8px; }
+.ws-route-requests { display: grid; gap: 8px; padding: 0; margin: 12px 0 0; list-style: none; }
+.ws-route-requests li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; overflow-wrap: anywhere; }
+.ws-route-requests [aria-disabled="true"] { opacity: .65; cursor: default; }

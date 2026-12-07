@@ -23,7 +23,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults}={}) {
+async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults, commuteFixture}={}) {
   const context = await browser.createBrowserContext();
   t.after(() => context.close());
   const page = await context.newPage();
@@ -44,7 +44,20 @@ async function openHome(t, {signedIn=false, failSearchOnce=false, searchResults}
     if (pathname.startsWith('/api/')) {
       const body = req.postData() ? JSON.parse(req.postData()) : {};
       requests.push({path:pathname, method:req.method(), body});
-      if (pathname === '/api/status') return send({publicSavedListings:true, privateData:false, liveCollectionEnabled:false});
+      if (pathname === '/api/status') return send({publicSavedListings:true, privateData:false, liveCollectionEnabled:false,
+        ...(commuteFixture ? {walking:{enabled:true,keyConfigured:true},listingRoutes:{car:{enabled:true,keyConfigured:true}}} : {})});
+      if (commuteFixture) {
+        const {place,minutes}=commuteFixture;
+        if (pathname === '/api/routes/walking' && req.method() === 'GET') return send({
+          origins:[{id:'station-wonju',name:'원주역',destinationIds:[place.id]}],destinations:[place]
+        });
+        if (pathname === '/api/destinations') return send({destinations:[place]});
+        if (pathname === '/api/routes/walking' && req.method() === 'POST') return send({
+          status:'success',mode:body.mode || 'walking',provider:'tmap',listingId:body.listingId,destinationId:body.destinationId,
+          durationMinutes:body.mode === 'car' ? 4 : minutes[body.listingId],
+          distanceMeters:600,calculatedAt:new Date().toISOString()
+        });
+      }
       if (pathname === '/api/session' && ['GET','DELETE'].includes(req.method())) {
         if (req.method() === 'DELETE') access = 'guest';
         return send({authenticated:access !== 'guest', canCollect:access === 'operator', expiresAt:access === 'guest' ? 0 : Date.now() + 60000});
@@ -242,4 +255,54 @@ test('guest and reader saves survive a private operator result for the same ID a
   await page.waitForSelector('.ws-table',{visible:true});
   assert.equal(await page.$$eval('.ws-col-title',titles => titles.length),2);
   assert.equal(calls('search').length,3);
+});
+
+test('guests can obtain routes and compare recurring costs against yearly round-trip time',async t=>{
+  const place={id:'knu-wonju',name:'강원대학교 원주캠퍼스',verified:true,lat:37.3052,lng:127.9229};
+  const rooms=[40,43,50].map((total,i)=>({id:'room-'+i,title:'원룸 '+(i+1),rent:total-5,fee:5,total,
+    region:'강원특별자치도 원주시 무실동',lat:37.32,lng:127.92,deposit:500}));
+  const {page,type,result,calls}=await openHome(t,{
+    searchResults:()=>rooms,commuteFixture:{place,minutes:{'room-0':22,'room-1':8,'room-2':5}}
+  });
+  await type(search);
+  await page.click('#submit');
+  await result('results');
+  assert.equal(await page.$eval('#logout-button',el=>el.hidden),true);
+  assert.equal(calls('routes/walking').filter(r=>r.method==='POST').length,0);
+  const selector='#cards [data-room-id="room-0"]';
+  await page.click(selector+' summary.listing-route-summary');
+  await page.click(selector+' .listing-walk-actions button:first-child');
+  await page.waitForSelector(selector+' .listing-transit-link');
+  assert.match(await page.$eval(selector+' .listing-transit-link',a=>a.href),/map\.kakao\.com\/link\/by\/traffic\//);
+  await page.click(selector+' .listing-walk button[aria-label$="자동차 시간 확인"]');
+  await page.waitForFunction(card=>document.querySelector(card).innerText.includes('예상 4분'),{},selector);
+  for(const room of rooms)await page.click('#cards [data-room-id="'+room.id+'"] [data-ws-action="compare"]');
+  await page.click(selector+' [data-ws-action="cost"]');
+  await page.waitForSelector('#lc-food',{visible:true});
+  for (const [id,amount] of Object.entries({food:510000,electricity:0,water:0,gas:0,internet:0,transport:0,supplies:0,other:0})) {
+    await page.$eval('#lc-'+id,(field,amount)=>{
+      field.value=String(amount);
+      field.dispatchEvent(new InputEvent('input',{bubbles:true}));
+    },amount);
+  }
+  await page.evaluate(()=>location.hash='compare');
+  await page.waitForSelector('.ws-decision-cards',{visible:true});
+  const cards=await page.$$eval('.ws-decision-card',items=>items.map(item=>item.innerText));
+  assert.match(cards[0],/91만 원[\s\S]*1,092만 원/);
+  assert.match(cards[1],/94만 원[\s\S]*1,128만 원/);
+  assert.match(cards[2],/101만 원[\s\S]*1,212만 원/);
+  assert.equal(calls('routes/walking').filter(r=>r.method==='POST').length,1);
+  for(const room of rooms){
+    await page.click('#ws-route-'+room.id);
+    await page.waitForSelector('#ws-route-'+room.id,{hidden:true});
+  }
+  const report=()=>page.$eval('.ws-tradeoff',el=>el.innerText);
+  assert.match(await report(),/월 3만 원, 연 36만 원.*편도 14분 절약.*연 180일 왕복하면 약 84시간 절약/);
+  await page.$eval('.ws-analysis-controls input',input=>{
+    input.value='90';input.dispatchEvent(new InputEvent('input',{bubbles:true}));
+  });
+  assert.match(await report(),/연 90일 왕복하면 약 42시간 절약/);
+  assert.equal(calls('routes/walking').filter(r=>r.method==='POST').length,4);
+  assert.equal(calls('search').length,1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),true);
 });

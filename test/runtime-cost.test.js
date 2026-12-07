@@ -102,8 +102,9 @@ test('only hosted Production passes its existing provider configuration to the H
   assert.equal(httpEnvironment({headers:{}},{...configured,VERCEL:'0'}).GEMINI_API_KEY,undefined);
 });
 
-test('hosted Production still sends an authenticated Gemini request and reuses the ten-minute result',async t=>{
-  applyEnv(t,{...configured,GEMINI_PRIMARY_MODEL:'gemini-3.6-flash',GEMINI_API_METHOD:undefined});
+test('hosted Production shares Gemini quota and its ten-minute result with approved free usage',async t=>{
+  applyEnv(t,{...configured,GEMINI_PRIMARY_MODEL:'gemini-3.6-flash',GEMINI_API_METHOD:undefined,
+    GEMINI_PUBLIC_FREE_TIER_VERIFIED:'true'});
   const store = new FakeRedis();
   const calls = [];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
@@ -117,9 +118,8 @@ test('hosted Production still sends an authenticated Gemini request and reuses t
     }]}}]});
   });
   t.mock.method(https,'request',()=>assert.fail('Unexpected HTTPS request'));
-  const req = {method:'POST',headers:{authorization:'Bearer '+configured.ADMIN_API_KEY},
-    body:{query:'원주시 무실동 원룸 관리비 포함 월 45만원'}};
-  for (let i=0;i<2;i++) {
+  for (const headers of [{},{authorization:'Bearer '+configured.ADMIN_API_KEY}]) {
+    const req = {method:'POST',headers,body:{query:'원주시 무실동 원룸 관리비 포함 월 45만원'}};
     const response = {setHeader(){},status(code){this.code=code;return this;},json(data){this.data=data;}};
     await conditions(req,response);
     assert.equal(response.code,200);

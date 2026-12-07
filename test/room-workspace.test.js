@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../public/room-workspace-model.js';
 
-const {create,comparisonRows,storageKey,regionLabel} = globalThis.roomWorkspaceModel;
+const {create,comparisonRows,commuteTradeoff,storageKey,regionLabel} = globalThis.roomWorkspaceModel;
 const start = Date.parse('2026-08-01T06:00:00Z');
 function room(id, changes = {}) {
   return {id,title:'매물 '+id,rent:40,fee:5,deposit:500,total:45,lat:37,lng:128,
@@ -101,7 +101,7 @@ test('comparisons distinguish tied known zero, unknown fees, mixed campuses and 
   assert.deepEqual(get('월 총비용').cells.map(c=>c.badge),['공동 최저','공동 최저','']);
   assert.equal(get('월 총비용').different,true);assert.equal(get('보증금').different,false);
   assert.equal(get('관리비').cells[0].label,'0만 원');assert.equal(get('월 총비용').cells[2].label,'확인 필요');
-  assert.equal(get('예상 월 총생활비').cells[2].badge,'');assert.equal(get('예상 월 총생활비').cells[2].label,'100,000원');
+  assert.equal(get('예상 월 총생활비').cells[2].badge,'');assert.equal(get('예상 월 총생활비').cells[2].label,'10만 원');
   assert.equal(get('연간 주거비').cells[0].raw,480);assert.equal(get('전용면적').cells[2].raw,null);
   assert.equal(get('도보 통학시간').cells[0].badge,'최단');
   s.recordRoute(rooms[2],{...place,id:'school2'},route('c','school2',1,20));
@@ -109,4 +109,24 @@ test('comparisons distinguish tied known zero, unknown fees, mixed campuses and 
   assert.equal(get('도보 통학거리').different,true);
   assert.equal(regionLabel({region:'원주시',observedRegion:null}), '');
   assert.equal(regionLabel({observedRegion:'원주시 무실동',dong:'무실동'}),'원주시 무실동');
+});
+
+test('shared costs and the same campus produce the monthly, annual and round-trip comparison',()=>{
+  const s=setup().model();
+  const ids=['a','b','c'];
+  const rooms=[room('a',{rent:35,total:40}),room('b',{rent:38,total:43}),room('c',{rent:45,total:50})];
+  s.observe(data(...rooms),true);
+  rooms.forEach((r,i)=>s.recordRoute(r,place,route(r.id,place.id,[22,8,5][i],700)));
+  const monthly=r=>r.total*10000+510000;
+  const rows=comparisonRows(s,ids,monthly);
+  assert.deepEqual(rows.find(row=>row.label==='연간 예상 생활비').cells.map(cell=>cell.label),
+    ['1,092만 원','1,128만 원','1,212만 원']);
+  const [a,b]=rooms.map(r=>({monthly:monthly(r),route:s.routeFor(r.id)}));
+  assert.deepEqual(commuteTradeoff(a,b,180),{monthly:30000,annual:360000,minutes:14,annualMinutes:84*60});
+  assert.deepEqual(commuteTradeoff(b,a,180),{monthly:-30000,annual:-360000,minutes:-14,annualMinutes:-84*60});
+  assert.equal(commuteTradeoff(a,b,90).annualMinutes,42*60);
+  assert.equal(commuteTradeoff(a,b,0).annualMinutes,0);
+  assert.equal(commuteTradeoff(a,b,367).annualMinutes,null);
+  assert.equal(commuteTradeoff(a,{...b,route:{id:'other',minutes:8}},180).annualMinutes,null);
+  assert.equal(commuteTradeoff(a,{...b,monthly:null},180).annual,null);
 });

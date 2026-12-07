@@ -7,7 +7,7 @@ import {curatedCampusChoices,getDestination,identifyDestination} from '../lib/de
 import {resolveLocation} from '../lib/regions.js';
 import {walkingRoute,walkingSettings,validWalkingPoint} from '../lib/walking.js';
 import {collectionStatus} from '../lib/collection.js';
-import {readerAccess,endpoint,HttpError,publicSavedListings,requireCollector} from '../lib/security.js';
+import {readerAccess,endpoint,HttpError,inventoryReader,publicSavedListings,requireCollector} from '../lib/security.js';
 async function searchDestination(id,name,options){
  if(id!=null){
   if(typeof id!=='string'||!id.trim()||id.length>180)throw new HttpError(400,'목적지 선택 값을 확인해 주세요.');
@@ -30,17 +30,14 @@ function clarification(turn,region){
  return {status:422,data:{...turn,error:turn.question,...(region?{region}:{})}};
 }
 
-async function rankWithWalking(items,conditions,selection,options,{snapshot,savedOnly},calculateRoute){
+async function rankWithWalking(items,conditions,selection,options,{snapshot,publicVisitor},calculateRoute){
  const settings=walkingSettings(options.env);
  const walkingRoutes=new Map();
  const walking={status:'not-requested',selectedCount:0,successCount:0};
- const requireDestinationTime=conditions.transportMode==='walk'&&selection.explicit;
+ const requireDestinationTime=conditions.transportMode==='walk'&&selection.explicit&&
+  (!publicVisitor||conditions.maxCommuteMinutes!=null);
  const rank=()=>recommend(items,conditions,{snapshot,walkingRoutes,requireDestinationTime});
  if(!requireDestinationTime){
-  return {...rank(),walking};
- }
- if(savedOnly){
-  walking.status='login-required';
   return {...rank(),walking};
  }
  if(!selection.destination?.verified){
@@ -51,6 +48,7 @@ async function rankWithWalking(items,conditions,selection,options,{snapshot,save
   walking.status='disabled';
   return {...rank(),walking};
  }
+ inventoryReader(options.req,options.env);
  // Rank on cost and options first. Only candidates with confirmed non-commute
  // filters can spend a route slot. No inferred straight-line times participate.
  const shortlist=recommend(items,{...conditions,maxCommuteMinutes:null},{snapshot,walkingRoutes}).results
@@ -134,7 +132,7 @@ export async function handleSearch(body,{req,env=process.env,fetcher=fetch,store
   if(!loaded)loaded=await loadRegionInventory(conditions.location,options);
  }
  const coverage=regionalSummary(loaded,conditions.location);
- const ranked=await rankWithWalking(loaded.items,conditions,selection,options,{snapshot:false,savedOnly},calculateRoute);
+ const ranked=await rankWithWalking(loaded.items,conditions,selection,options,{snapshot:false,publicVisitor:!reader},calculateRoute);
  if(!reader?.canCollect){
   ranked.results=ranked.results.map(publicListing);
   ranked.unverified=ranked.unverified.map(publicListing);
